@@ -31,7 +31,12 @@ fn serve(path: &str) -> Response<Cow<'static, [u8]>> {
     Response::builder().header("Content-Type", kind).header("Content-Security-Policy", CSP).header("X-Content-Type-Options", "nosniff").body(Cow::Borrowed(body)).unwrap()
 }
 /// A free name in the Downloads folder.
-fn free(dir: &Path, name: &str) -> PathBuf {
+pub fn downloads() -> PathBuf {
+    let d = dirs::download_dir().or_else(|| Some(dirs::home_dir()?.join("Downloads"))).unwrap_or_else(|| ".".into());
+    let _ = std::fs::create_dir_all(&d);
+    d
+}
+pub fn free(dir: &Path, name: &str) -> PathBuf {
     let name: String = name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
     let name = name.trim_matches(['.', ' ']);
     let name = if name.is_empty() { "download" } else { name };
@@ -84,8 +89,8 @@ impl Shell for Desk {
         let [p1, p2, p3, p4, p5, p6, p7, p8, _] = p;
         let (w, h) = self.size();
         let _ = (w, h);
-        let folder = dirs::download_dir().or_else(|| Some(dirs::home_dir()?.join("Downloads"))).unwrap_or_else(|| ".".into());
-        let _ = std::fs::create_dir_all(&folder);
+        #[cfg(not(target_os = "linux"))]
+        let folder = downloads();
         let mut alone;
         let ctx = if private && !cfg!(windows) { alone = WebContext::new(None); &mut alone } else { &mut self.ctx };
         let b = WebViewBuilder::new_with_web_context(ctx);
@@ -108,8 +113,10 @@ impl Shell for Desk {
                 p5(Msg::NewTab(tab, u));
                 NewWindowResponse::Deny
             })
-            .with_permission_handler(|_| PermissionResponse::Default)
-            .with_download_started_handler(move |u, path| {
+            .with_permission_handler(|_| PermissionResponse::Default);
+        // The library hands WebKitGTK a bare path where it wants a file: address, so Linux saves files in native/linux.rs.
+        #[cfg(not(target_os = "linux"))]
+        let b = b.with_download_started_handler(move |u, path| {
                 let name = path.file_name().map(|n| n.to_string_lossy().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| u.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("").into());
                 *path = free(&folder, &name);
                 p6(Msg::Download(tab, u, path.clone()));

@@ -3,7 +3,7 @@ use gtk::{gdk, gio, glib, prelude::*};
 use muda::ContextMenu;
 use std::{collections::HashMap, path::Path};
 use tao::{event_loop::EventLoopProxy, platform::unix::WindowExtUnix, window::{Icon, Window}};
-use webkit2gtk::{NetworkError, SnapshotOptions, SnapshotRegion, WebViewExt};
+use webkit2gtk::{DownloadExt, NetworkError, PolicyDecisionExt, ResponsePolicyDecisionExt, SnapshotOptions, SnapshotRegion, URIRequestExt, URIResponseExt, WebContextExt, WebViewExt};
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
 type Proxy = EventLoopProxy<Msg>;
@@ -46,7 +46,41 @@ impl Stage {
 pub fn icon() -> Option<Icon> { None }
 pub fn common<'a>(b: WebViewBuilder<'a>, _: &Path) -> WebViewBuilder<'a> { b }
 pub fn prepare(_: &WebView, _: Proxy) {}
+thread_local! { static SEEN: std::cell::RefCell<Vec<(glib::WeakRef<webkit2gtk::WebView>, u32)>> = const { std::cell::RefCell::new(vec![]) }; static CONTEXTS: std::cell::RefCell<Vec<glib::WeakRef<webkit2gtk::WebContext>>> = const { std::cell::RefCell::new(vec![]) }; }
+/// Downloads belong to a context, which tabs share, so each context is listened to once.
+fn downloads(v: &webkit2gtk::WebView, proxy: &Proxy) {
+    let Some(ctx) = v.context() else { return };
+    if CONTEXTS.with_borrow_mut(|c| { c.retain(|x| x.upgrade().is_some()); let old = c.iter().any(|x| x.upgrade().as_ref() == Some(&ctx)); if !old { c.push(ctx.downgrade()) } old }) { return }
+    let proxy = proxy.clone();
+    ctx.connect_download_started(move |_, d| {
+        let tab = d.web_view().and_then(|w| SEEN.with_borrow(|s| s.iter().find(|x| x.0.upgrade().as_ref() == Some(&w)).map(|x| x.1))).unwrap_or(0);
+        let to = std::rc::Rc::new(std::cell::RefCell::new((String::new(), None::<std::path::PathBuf>, true)));
+        let (p, t) = (proxy.clone(), to.clone());
+        d.connect_decide_destination(move |d, name| {
+            let url = d.request().and_then(|r| r.uri()).map(String::from).unwrap_or_default();
+            let path = crate::desktop::free(&crate::desktop::downloads(), name);
+            let Ok(uri) = glib::filename_to_uri(&path, None) else { d.cancel(); return true };
+            d.set_destination(&uri);
+            *t.borrow_mut() = (url.clone(), Some(path.clone()), true);
+            let _ = p.send_event(Msg::Download(tab, url, path));
+            true
+        });
+        let t = to.clone();
+        d.connect_failed(move |_, _| t.borrow_mut().2 = false);
+        let p = proxy.clone();
+        d.connect_finished(move |_| { let (url, path, ok) = to.borrow().clone(); if path.is_some() { let _ = p.send_event(Msg::Downloaded(url, path, ok)); } });
+    });
+}
 pub fn tab(v: &WebView, id: u32, proxy: Proxy, _: Option<&WebView>) {
+    SEEN.with_borrow_mut(|s| { s.retain(|x| x.0.upgrade().is_some()); s.push((v.webview().downgrade(), id)) });
+    downloads(&v.webview(), &proxy);
+    // What the page cannot show, and what the site wants saved, is a download.
+    v.webview().connect_decide_policy(|_, d, kind| {
+        let Some(r) = d.dynamic_cast_ref::<webkit2gtk::ResponsePolicyDecision>() else { return false };
+        if kind != webkit2gtk::PolicyDecisionType::Response { return false }
+        let saved = r.response().and_then(|x| x.http_headers()).and_then(|h| h.one("Content-Disposition")).is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("attachment"));
+        if saved || !r.is_mime_type_supported() { d.download(); true } else { false }
+    });
     let p = proxy.clone();
     v.webview().connect_load_failed(move |_, _, uri, e| {
         // Cancelled by a newer load, or turned into a download.

@@ -237,11 +237,13 @@ impl<S: Shell> Browser<S> {
                 self.changed = true;
             }
             Msg::Failed(id, url, why) => {
+                if is_internal(&url) { return } // Our own pages do not fail; an error page about an error page would never end.
+                let android = self.os == "android";
                 let Some(t) = self.tab(id) else { return };
                 if t.loading && url == t.left && url != t.url {
-                    // News of the page before, after another was asked for. Its failure may have swallowed that load, so it is sent again.
+                    // News of the page before, after another was asked for. On Android its failure may have swallowed that load, so it is sent again.
                     let u = t.url.clone();
-                    return self.shell.load(id, &u);
+                    return if android { self.shell.load(id, &u) };
                 }
                 if !url.is_empty() { t.url = url }
                 t.why = format!("cannot open {}: {why}", t.url);

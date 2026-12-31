@@ -41,7 +41,8 @@ pub fn tab(v: &WebView, id: u32, proxy: Proxy, bar: Option<&WebView>) {
             let mut why = COREWEBVIEW2_WEB_ERROR_STATUS::default();
             args.WebErrorStatus(&mut why)?;
             // An error page the site itself sent has status "unknown" and is shown as it is.
-            if ok.as_bool() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED || why == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN { return Ok(()) }
+            // "Aborted" is what a load gets when another one takes its place.
+            if ok.as_bool() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED || why == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED || why == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN { return Ok(()) }
             let text = match why {
                 COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "The address was not found",
                 COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "The server does not answer",
