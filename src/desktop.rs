@@ -114,7 +114,7 @@ impl Shell for Desk {
                 NewWindowResponse::Deny
             })
             .with_permission_handler(|_| PermissionResponse::Default);
-        // The library hands WebKitGTK a bare path where it wants a file: address, so Linux saves files in native/linux.rs.
+        // The library hands WebKitGTK a bare path where it wants a file: address, so Linux has its own handler in native/linux.rs.
         #[cfg(not(target_os = "linux"))]
         let b = b.with_download_started_handler(move |u, path| {
                 let name = path.file_name().map(|n| n.to_string_lossy().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| u.split(['?', '#']).next().unwrap_or("").rsplit('/').next().unwrap_or("").into());

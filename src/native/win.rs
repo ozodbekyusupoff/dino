@@ -2,7 +2,7 @@ use dino::Msg;
 use muda::ContextMenu;
 use std::{path::Path, sync::atomic::Ordering::Relaxed};
 use tao::{event_loop::EventLoopProxy, platform::windows::{IconExtWindows, WindowExtWindows}, window::{Icon, Window}};
-use webview2_com::{CapturePreviewCompletedHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, take_pwstr, Microsoft::Web::WebView2::Win32::*};
+use webview2_com::{CapturePreviewCompletedHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, PermissionRequestedEventHandler, take_pwstr, Microsoft::Web::WebView2::Win32::*};
 use windows::{Win32::{System::Com::{IStream, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET}, UI::{Shell::{SHCreateMemStream, ShellExecuteW}, WindowsAndMessaging::{HWND_TOP, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos}}}, core::{HSTRING, PWSTR, w}};
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
@@ -19,6 +19,14 @@ pub fn tab(v: &WebView, id: u32, proxy: Proxy, bar: Option<&WebView>) {
         let w = v.webview();
         if let Ok(s) = w.Settings() { let _ = s.SetIsBuiltInErrorPageEnabled(false); }
         let mut token = Default::default();
+        // A second file in a row would stop at a question nobody sees while an AI works. Every file is listed under Downloads anyway.
+        let _ = w.add_PermissionRequested(&PermissionRequestedEventHandler::create(Box::new(|_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+            args.PermissionKind(&mut kind)?;
+            if kind == COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS { args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?; }
+            Ok(())
+        })), &mut token);
         // Which load an ending belongs to: a new view first opens about:blank, and our own load cuts that one off.
         let last = std::rc::Rc::new(std::cell::RefCell::new((0u64, String::new())));
         let newest = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));

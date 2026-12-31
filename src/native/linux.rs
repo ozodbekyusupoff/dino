@@ -44,7 +44,15 @@ impl Stage {
 }
 
 pub fn icon() -> Option<Icon> { None }
-pub fn common<'a>(b: WebViewBuilder<'a>, _: &Path) -> WebViewBuilder<'a> { b }
+/// The library always answers "where to save" itself, with a bare path where WebKitGTK wants a file: address. So it gets the address as its path.
+pub fn common<'a>(b: WebViewBuilder<'a>, _: &Path) -> WebViewBuilder<'a> {
+    b.with_download_started_handler(|_, path| {
+        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let Ok(uri) = glib::filename_to_uri(crate::desktop::free(&crate::desktop::downloads(), &name), None) else { return false };
+        *path = uri.as_str().into();
+        true
+    })
+}
 pub fn prepare(_: &WebView, _: Proxy) {}
 thread_local! { static SEEN: std::cell::RefCell<Vec<(glib::WeakRef<webkit2gtk::WebView>, u32)>> = const { std::cell::RefCell::new(vec![]) }; static CONTEXTS: std::cell::RefCell<Vec<glib::WeakRef<webkit2gtk::WebContext>>> = const { std::cell::RefCell::new(vec![]) }; }
 /// Downloads belong to a context, which tabs share, so each context is listened to once.
@@ -56,14 +64,11 @@ fn downloads(v: &webkit2gtk::WebView, proxy: &Proxy) {
         let tab = d.web_view().and_then(|w| SEEN.with_borrow(|s| s.iter().find(|x| x.0.upgrade().as_ref() == Some(&w)).map(|x| x.1))).unwrap_or(0);
         let to = std::rc::Rc::new(std::cell::RefCell::new((String::new(), None::<std::path::PathBuf>, true)));
         let (p, t) = (proxy.clone(), to.clone());
-        d.connect_decide_destination(move |d, name| {
+        d.connect_created_destination(move |d, to| {
             let url = d.request().and_then(|r| r.uri()).map(String::from).unwrap_or_default();
-            let path = crate::desktop::free(&crate::desktop::downloads(), name);
-            let Ok(uri) = glib::filename_to_uri(&path, None) else { d.cancel(); return true };
-            d.set_destination(&uri);
+            let path = glib::filename_from_uri(to).map_or_else(|_| to.into(), |x| x.0);
             *t.borrow_mut() = (url.clone(), Some(path.clone()), true);
             let _ = p.send_event(Msg::Download(tab, url, path));
-            true
         });
         let t = to.clone();
         d.connect_failed(move |_, _| t.borrow_mut().2 = false);
