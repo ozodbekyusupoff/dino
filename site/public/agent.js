@@ -81,7 +81,8 @@
   let live = false, next = 1, last = new Map(), moved = 0
   const memo = new WeakMap(), ids = new WeakMap(), els = new Map(), marks = new Map(), wake = new Set(), watched = new WeakSet()
   const ring = () => { for (const f of [...wake]) f() }
-  const dirty = n => { for (let p = n; p; p = p.assignedSlot || p.parentNode || p.host) memo.delete(p) }
+  let seenList = null, seenAt = 0, byName = null
+  const dirty = n => { seenList = byName = null; for (let p = n; p; p = p.assignedSlot || p.parentNode || p.host) memo.delete(p) }
   const eat = rs => { if (rs.length) { moved = now(); for (const r of rs) dirty(r.target) } }
   const mo = new MutationObserver(rs => { eat(rs); ring() })
   const watch = r => {
@@ -212,10 +213,20 @@
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') s += ' (disabled)'
     return s
   }
-  const entries = () => { start(); eat(mo.takeRecords()); return scan(D.body || D.documentElement).filter(e => visible(e.at || e.el)) }
+  // Kept while nothing on the page changes; a style sheet can still hide things unseen, so never for long.
+  const entries = () => {
+    start(); eat(mo.takeRecords())
+    if (!seenList || now() - seenAt > 250) { byName = null; seenList = scan(D.body || D.documentElement).filter(e => visible(e.at || e.el)); seenAt = now() }
+    return seenList
+  }
+  // Long work lets the page draw in between, so it stays smooth at any refresh rate.
+  let slice = 0
+  const breathe = async () => { if (now() - slice > 4) { await turn(); slice = now() } }
   async function all(pre) {
     const out = []
+    slice = now()
     for (const e of entries()) {
+      await breathe()
       if (e.role !== 'frame') { out.push([e.role ? pre + idOf(e.el) : pre + 't' + idOf(e.el) + e.s.slice(0, 40), line(e, pre)]); continue }
       const b = e.el.getBoundingClientRect()
       if (b.width < 3 || b.height < 3) continue
@@ -249,7 +260,12 @@
     return many ? [] : null
   }
   const pick = (role, name) => {
-    const want = name.toLowerCase(), all = entries().filter(e => e.role && e.role !== 'frame' && (!role || e.role === role || (role === 'click' && e.role === 'button')))
+    const want = name.toLowerCase(), every = entries()
+    // Exact names come from a table, made once per look.
+    if (!byName) { byName = new Map(); for (const e of every) if (e.role && e.role !== 'frame') { const n = (e.at ? textOf(e.at) : nameOf(e.el)).toLowerCase(); byName.has(n) ? byName.get(n).push(e) : byName.set(n, [e]) } }
+    const exact = byName.get(want)?.find(e => !role || e.role === role || (role === 'click' && e.role === 'button'))
+    if (exact) return exact.el
+    const all = every.filter(e => e.role && e.role !== 'frame' && (!role || e.role === role || (role === 'click' && e.role === 'button')))
     const names = all.map(e => [e, (e.at ? textOf(e.at) : nameOf(e.el)).toLowerCase()])
     const hit = names.find(x => x[1] === want) || names.find(x => x[1].startsWith(want)) || names.find(x => x[1].includes(want))
       || names.find(x => [x[0].el.name, x[0].el.id, x[0].el.placeholder].some(v => typeof v === 'string' && v.toLowerCase() === want))
@@ -430,7 +446,7 @@
     if ('click' in s) return act(s.click, 'click', { mod: s.mod }, ms)
     if ('dblclick' in s) return act(s.dblclick, 'click', { twice: true }, ms)
     if ('rightclick' in s) return act(s.rightclick, 'click', { right: true }, ms)
-    if ('fill' in s) { const out = []; for (const k of Object.keys(s.fill)) { const n = await act(k, 'fill', s.fill[k], ms); if (n) out.push(`${k}: ${n}`) } return out.join('; ') }
+    if ('fill' in s) { const out = []; for (const k of Object.keys(s.fill)) { await breathe(); const n = await act(k, 'fill', s.fill[k], ms); if (n) out.push(`${k}: ${n}`) } return out.join('; ') }
     if ('type' in s) return s.on == null ? ops.type(D.activeElement || D.body, s.type) : act(s.on, 'type', s.type, ms)
     if ('press' in s) return s.on == null ? ops.press(D.activeElement || D.body, s.press) : act(s.on, 'press', s.press, ms)
     if ('hover' in s) return act(s.hover, 'hover', 0, ms)
@@ -555,11 +571,14 @@
     if (e.isTrusted && Object.hasOwn(KEYS, k)) { e.preventDefault(); e.stopImmediatePropagation(); post({ t: 'key', k: KEYS[k] }) }
   })
   if (!top) return
+  apply(add, W, ['focus', e => { if (e.target === W) post({ t: 'touch' }) }])
+  // The reader button shows on pages with enough running text.
+  const wordy = () => { let n = 0; for (const p of D.querySelectorAll('p')) if ((n += (p.textContent || '').length) > 1500) return post({ t: 'text' }) }
   let at = location.href
   const tick = () => { if (location.href !== at) { at = location.href; post({ t: 'url' }); later(() => post({ t: 'url' }), 120) } } // Again a little later: WebView2 learns the new address after us.
   for (const k of ['pushState', 'replaceState']) { const f = history[k]; history[k] = function () { const r = apply(f, this, arguments); tick(); return r } }
   for (const e of ['popstate', 'hashchange']) listen(W, e, tick)
   const icon = () => { const l = D.querySelector('link[rel~=icon]'); post({ t: 'icon', u: l ? l.href : /^http/.test(location.protocol) ? location.origin + '/favicon.ico' : '' }) }
   post({ t: 'hello', u: location.href })
-  Promise.resolve(ready()).then(icon)
+  Promise.resolve(ready()).then(() => { icon(); later(wordy, 400) })
 })("demo","_dino","demo",{})

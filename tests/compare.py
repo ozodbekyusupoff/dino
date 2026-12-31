@@ -3,8 +3,8 @@ import glob, json, os, re, subprocess, sys, tempfile, time
 import live
 
 class Other(live.Dino):
-    def __init__(self):
-        self.p = subprocess.Popen(["npx", "-y", "@playwright/mcp@latest", "--headless", "--isolated"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
+    def __init__(self, cmd=("npx", "-y", "@playwright/mcp@latest")):
+        self.p = subprocess.Popen([*cmd, "--headless", "--isolated"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         self.n = 0
         print(self.raw("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "bench", "version": "1"}})["result"]["serverInfo"])
         self.p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n'); self.p.stdin.flush()
@@ -43,6 +43,9 @@ try:
         h = tempfile.mkdtemp(prefix="dino-start-"); a = time.perf_counter(); x = live.Dino(os.path.abspath(sys.argv[1]), h); x("go", url=live.URL + "/form"); t = (time.perf_counter() - a) * 1000
         x.p.stdin.close(); subprocess.run(["pkill", "-f", "^" + os.path.abspath(sys.argv[1]) + "$"]); time.sleep(.5); return t
     d.p.stdin.close(); subprocess.run(["pkill", "-f", "^" + os.path.abspath(sys.argv[1]) + "$"]); time.sleep(.5)
+    def other(): # Without npx, which would only add its own time.
+        a = time.perf_counter(); x = Other(("node", os.path.dirname(core) + "/@playwright/mcp/cli.js")); x("browser_navigate", url=live.URL + "/form"); x("browser_snapshot"); t = (time.perf_counter() - a) * 1000; x.p.terminate(); return t
+    print("Playwright MCP start to first page read", round(sorted(other() for _ in range(5))[2]), "ms")
     print("Dino start to first page read", round(sorted(start() for _ in range(5))[2]), "ms")
 finally:
     o.p.terminate(); d.p.stdin.close(); subprocess.run(["pkill", "-f", "^" + os.path.abspath(sys.argv[1]) + "$"])

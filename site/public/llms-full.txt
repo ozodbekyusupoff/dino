@@ -1,0 +1,126 @@
+# Dino
+
+> Dino is a free 1.7 MB web browser in Rust with an MCP server inside. Claude, Cursor and other AI apps fill forms and read pages in it. Blocks ads. Windows, macOS, Linux, Android.
+
+Version 0.2.0, 2026-12-31. Licence MIT. Developer: Ozodbek Yusupov (Ozodbek Sobirjonovich), https://ozodbeksobirjonovich.uz
+
+## Connect
+
+Install Dino, then run this once. Cursor, VS Code and any other app that speaks MCP need the command dino with the argument mcp.
+
+```
+claude mcp add --scope user dino -- dino mcp
+```
+
+```json
+{
+  "mcpServers": {
+    "dino": { "command": "dino", "args": ["mcp"] }
+  }
+}
+```
+
+The server listens only on your own computer, asks for a secret key and refuses requests from web pages. The panel shows each step, and one button stops the AI.
+
+## MCP tools
+
+- `go`: Opens an address and returns the page as short lines, such as [12] button "Save".
+- `see`: Reads the page again: everything, only the changes, only matching lines, or plain text.
+- `do`: Runs a list of steps in one request: click, fill, press, wait, read, upload, and it goes on across page loads.
+- `flows`: Replays saved steps with other values, without an AI.
+- `tabs`: Lists tabs, brings one to the front or closes it.
+- `inspect`: Styles, CSS rules, listeners and live edits of one element.
+- `logs`: Console messages, network requests and the answers a site has already loaded.
+- `shot`: A picture of the page.
+
+- Clicks made by an AI are script events. A few sites accept only real ones, and there you click yourself.
+- Dino does not get around CAPTCHAs or bot checks.
+- On Android the server runs inside the app and is reached through a USB cable with `adb`. Settings in the app show the two lines.
+- From a script, without an AI: `dino call go '{"url":"example.com"}'`.
+
+## Measured
+
+Three ways to automate a web page, on the same Apple M3 Pro, 2026-12-31. Medians of repeated runs with Dino 0.2.0, Playwright 1.67 and Chrome 159 without a window.
+
+| Task | Dino | Playwright MCP | Playwright library |
+|---|---|---|---|
+| Fill 20 fields, one request | 3.3 ms | 45.6 ms | – |
+| Fill 20 fields, one request each | 15.2 ms | 57.3 ms | 21.5 ms |
+| Look again at a page with 1,500 products | 2 ms | 69 ms | 44.2 ms |
+| From start to the first page read | 405 ms | 586 ms | 454 ms |
+| Text the AI must read after a second look | 28 characters | 257111 characters | – |
+
+The library runs inside a script, without an AI and without MCP, so it has no single request for 20 fields; its calls are counted one by one. The test is open: `tests/compare.py` in the repository.
+
+Speedometer 3.1 measures how quickly web apps respond. On the same Mac Dino scored 49.3 and Chrome 52.2; higher is better. So Chrome is a little quicker here. Dino draws pages with the engine of the system, on a Mac that is WebKit.
+
+Take Dino when an assistant should work in the browser you use, with your sign-ins, on a computer or a phone, and tokens matter.
+
+Take Playwright when you write automated tests: it sends real system input events, covers three browser engines, runs many windows at once on a server and makes test reports. Dino does none of these.
+
+## Questions
+
+### What is Dino?
+
+Dino is a free, open source web browser for Windows, macOS, Linux and Android. It is written in Rust, takes 1.7 MB and has an MCP server inside, so AI apps can use it for you.
+
+### Which AI can drive it?
+
+Any program that supports MCP, the Model Context Protocol: Claude Code, Claude Desktop, Cursor, VS Code, Windsurf and others. Dino has no AI of its own.
+
+### How is it different from Playwright MCP?
+
+Playwright MCP starts Chrome for tests. Dino is the browser you use yourself, and it takes a list of steps in one request. On our test page it filled 20 fields in 3.3 ms, and Playwright MCP took 45.6 ms.
+
+### Is Dino based on Chromium?
+
+No. It draws pages with the web engine already in your system: WebView2 on Windows, WebKit on macOS and Linux, WebView on Android. That is why the program is so small.
+
+### Do Chrome extensions work?
+
+No. Ad and tracker blocking, reader view and tab groups are built in instead.
+
+### Is it safe to let an AI use my browser?
+
+The AI sees your open tabs and can act on sites where you are signed in, so connect only programs you trust. AI control can be switched off in Settings.
+
+## Download
+
+- [Dino-Setup.exe](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-Setup.exe), 0.7 MB
+- [Dino.dmg](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino.dmg), 1.6 MB
+- [Dino.apk](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino.apk), 3.7 MB
+- [Dino-amd64.deb](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.deb), 0.8 MB
+- [Dino-arm64.deb](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.deb), 0.8 MB
+- [Dino-amd64.rpm](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.rpm), 0.8 MB
+- [Dino-arm64.rpm](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.rpm), 0.8 MB
+- [Dino-amd64.pkg.tar.zst](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.pkg.tar.zst), 0.8 MB
+- [Dino-arm64.pkg.tar.zst](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.pkg.tar.zst), 0.8 MB
+
+- Windows 10 and 11. Not signed yet, so SmartScreen may warn you: choose More info, then Run anyway.
+- macOS 12 or newer, Apple and Intel. Not notarised by Apple: after the first try, open System Settings, Privacy & Security, and press Open Anyway.
+- Needs WebKitGTK 4.1, which the package installs. Ubuntu 22.04, Debian 12, Fedora, Arch and newer.
+- Android 8 or newer. Installed directly, so the phone asks you to allow apps from this source.
+
+## New in 0.2.0
+
+- A new look with five colours, light and dark
+- Start page with the state of your computer
+- Ad and tracker blocking
+- Command window, tab groups, pinned and side tabs, two pages side by side
+- AI panel that shows each step
+- Reader view
+- Full speed of 120 and 144 Hz screens on macOS
+
+## Limits
+
+- Chrome extensions do not work.
+- There is no password storage and no sync between devices.
+- It tells you about a new version, but does not install it by itself.
+
+## Privacy
+
+- What stays with you: History, bookmarks, downloads and settings are files on your computer. You can clear them in Settings. Private tabs are not written down at all.
+- What Dino asks for itself: Once a day it reads one small file with the newest version number from this site. The request carries nothing about you beyond what any web request does, your network address. It can be switched off.
+- What sites see: The same as in any browser. Requests to 153 known ad and tracking networks are stopped.
+- What a connected AI sees: Your open tabs, including sites where you are signed in. The program you connected may send that to its own servers under its own rules. Typed text is never shown in the AI panel.
+- This website: It sets no cookies and has no counters. Files are downloaded from GitHub.

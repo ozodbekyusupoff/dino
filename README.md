@@ -1,6 +1,6 @@
 # Dino
 
-A small web browser in Rust that an AI can drive. The program is about 1.6 MB because pages are drawn by the web engine the system already has. An MCP server is built in.
+A small web browser in Rust that an AI can drive. The program is about 1.7 MB because pages are drawn by the web engine the system already has. An MCP server is built in.
 
 **[Site and downloads](https://dinobrowser.web.app)** · [Latest release](https://github.com/ozodbekyusupoff/dino/releases/latest)
 
@@ -12,6 +12,12 @@ A small web browser in Rust that an AI can drive. The program is about 1.6 MB be
 | Android 8+ | `Dino.apk` | Android WebView |
 
 The files are not signed by a paid certificate yet, so Windows and macOS show a warning on the first start.
+
+![The start page of Dino](site/public/start-en.webp)
+
+**For everyday use:** ad and tracker blocking, tab groups, pinned and side tabs, two pages side by side, a command window (Ctrl+K or ⌘K), reader view, five colours in light and dark, a start page that shows how your computer is doing. Pages are drawn at 120 or 144 frames a second where the screen can do it.
+
+**For an AI:** eight MCP tools, and a panel that shows you each step it takes, with a button that stops it.
 
 ## Connect an AI
 
@@ -43,13 +49,16 @@ On Android the same server runs inside the app. Connect the phone by USB; Settin
 
 Same machine (Apple M3 Pro), same page, median, `python3 tests/compare.py target/release/dino`:
 
-| | Dino | Playwright MCP 1.67 (headless Chrome) |
-|---|---|---|
-| 20 fields, one request | 4.7 ms | 48.1 ms |
-| 20 fields, one request each | 14.1 ms | 57.5 ms |
-| look again at a page of 1500 cards | 2.3 ms, 28 characters | 73.5 ms, 257,111 characters |
+| | Dino | Playwright MCP 1.67 | Playwright library 1.67 |
+|---|---|---|---|
+| 20 fields, one request | 3.3 ms | 45.6 ms | – |
+| 20 fields, one request each | 15.2 ms | 57.3 ms | 21.5 ms |
+| look again at a page of 1500 cards | 2.0 ms, 28 characters | 69.0 ms, 257,111 characters | 44.2 ms |
+| from start to the first page read | 405 ms | 586 ms | 454 ms |
 
-The last row compares "only the changes" with a full snapshot. That is the point of it, but it is not the same answer.
+Both Playwright columns use headless Chrome 159. As a plain browser Chrome is a little quicker: Speedometer 3.1 gives it 52.2 and Dino 49.3 (medians of three runs).
+
+The third row compares "only the changes" with a full snapshot. That is the point of it, but it is not the same answer.
 
 ## Safety
 
@@ -57,7 +66,7 @@ The server listens on 127.0.0.1 only, wants a random key from a file only you ca
 
 ## What it does not do
 
-No Chrome extensions, no sync, no automatic updates yet. Clicks made by an AI are script events, and a few sites refuse those. It does not get around CAPTCHAs.
+No Chrome extensions, no password storage, no sync. It tells you about a new version but does not install it. The ad list is short: about 150 networks. Clicks made by an AI are script events, and a few sites refuse those. It does not get around CAPTCHAs.
 
 ## Build
 

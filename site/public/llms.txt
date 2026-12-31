@@ -1,8 +1,13 @@
 # Dino
 
-> Dino is a 1.6 MB web browser written in Rust with an MCP server inside. Free for Windows, macOS, Linux and Android.
+> Dino is a free 1.7 MB web browser in Rust with an MCP server inside. Claude, Cursor and other AI apps fill forms and read pages in it. Blocks ads. Windows, macOS, Linux, Android.
 
-- Site: https://dinobrowser.web.app/
-- Source and downloads: https://github.com/ozodbekyusupoff/dino
-- MCP server: run `dino mcp` (stdio). Tools: go, see, do, flows, tabs, inspect, logs, shot.
+- [Dino: a light web browser that AI can drive (MCP)](https://dinobrowser.web.app/): Dino is a free 1.7 MB web browser in Rust with an MCP server inside. Claude, Cursor and other AI apps fill forms and read pages in it. Blocks ads. Windows, macOS, Linux, Android.
+- [MCP browser for Claude, Cursor and VS Code: Dino guide](https://dinobrowser.web.app/mcp/): How to let Claude Code, Cursor or VS Code use a real browser over MCP: install Dino, add one line, and give it a task. All 8 tools explained.
+- [Dino or Playwright MCP: measured speed and differences](https://dinobrowser.web.app/compare/): Dino, Playwright MCP and the Playwright library on the same tasks: filling forms, reading large pages, start time. Real numbers, and what each does better.
+- [Download Dino browser for Windows, macOS, Linux, Android](https://dinobrowser.web.app/download/): Free download of Dino 0.2.0: Windows installer, macOS dmg, deb, rpm and Arch packages, Android APK. File sizes, requirements and how to install.
+- [Dino browser privacy: what is stored and what is sent](https://dinobrowser.web.app/privacy/): Dino has no account, no telemetry and no ads. What stays on your computer, the one request Dino makes itself, and what a connected AI can see.
+- [Everything in one file](https://dinobrowser.web.app/llms-full.txt)
+- [Source code and releases](https://github.com/ozodbekyusupoff/dino)
+- Languages: [English](https://dinobrowser.web.app/), [Русский](https://dinobrowser.web.app/ru/), [O‘zbekcha](https://dinobrowser.web.app/uz/)
 - Developer: [Ozodbek Yusupov (Ozodbek Sobirjonovich)](https://ozodbeksobirjonovich.uz)
