@@ -6,7 +6,7 @@ html,body{height:100%;overflow:hidden;user-select:none;-webkit-user-select:none;
 #tabs{height:40px;display:flex;align-items:flex-end;gap:2px;padding:0 8px;background:var(--back)}
 .macos #tabs{padding-left:84px}
 #list{display:flex;gap:2px;min-width:0;flex:0 1 auto;height:33px}
-.tab{flex:0 1 220px;min-width:42px;display:flex;align-items:center;gap:8px;padding:0 6px 0 11px;border-radius:9px 9px 0 0;position:relative;color:var(--soft);height:33px}
+.tab{width:220px;flex:0 1 auto;min-width:42px;display:flex;align-items:center;gap:8px;padding:0 6px 0 11px;border-radius:9px 9px 0 0;position:relative;color:var(--soft);height:33px}
 .tab:hover{background:var(--hover)}
 .tab.on{background:var(--bar);color:var(--ink)}
 .tab.private .name{font-style:italic}
@@ -60,7 +60,7 @@ form .b{width:28px;height:26px}
 .android #tools>.b{width:42px;height:42px}
 .android.many #tabs{display:block;height:calc(100% - 56px);overflow:auto;padding:12px;background:var(--back)}
 .android.many #list{flex-direction:column;height:auto;gap:8px}
-.android .tab{flex:none;height:54px;border-radius:14px;background:var(--bar);padding:0 8px 0 16px}
+.android .tab{width:auto;flex:none;height:54px;border-radius:14px;background:var(--bar);padding:0 8px 0 16px}
 .android .tab.on{outline:2px solid var(--go)}
 .android .tab .name{font-size:15px}
 .android .tab .x{display:grid!important;width:40px;height:40px}
