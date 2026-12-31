@@ -100,6 +100,7 @@ jobs:
       - name: Open the image and drive the program in it
         run: |
           hdiutil attach -quiet -mountpoint /tmp/dino dist/Dino.dmg; cp -R /tmp/dino/Dino.app /tmp/Dino.app
+          echo "127.0.0.1 ads.localhost" | sudo tee -a /etc/hosts > /dev/null # Older macOS does not know names under localhost.
           python3 tests/live.py /tmp/Dino.app/Contents/MacOS/dino
       - uses: actions/upload-artifact@v4
         with: { name: mac, path: "dist/*" }

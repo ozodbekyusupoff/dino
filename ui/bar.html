@@ -95,7 +95,7 @@ let st = null, list = [], at = -1, typed = '', editing = false, clock = 0
 const phone = () => st && st.os === 'android'
 function hi() { send({ cmd: 'hi', lang: navigator.language || 'en' }) }
 const newest = () => fetch('https://dinobrowser.web.app/version.json', { cache: 'no-store', credentials: 'omit' }).then(r => r.json()).then(v => send({ cmd: 'newest', version: String(v.version) })).catch(() => {})
-let tall = 0, was = false
+let tall = 0, was = false, front = 0
 function fit() {
   const base = phone() ? 56 : st && st.vertical ? 50 : 88, box = ['toast', 'sug', 'pal'].reduce((n, i) => n + ($(i).hidden ? 0 : $(i).offsetHeight), 0)
   const h = document.documentElement.classList.contains('many') ? 4000 : base + box
@@ -119,7 +119,9 @@ function state(s) {
   $('back').disabled = !s.back; $('fwd').disabled = !s.forward
   $('rp').setAttribute('d', s.loading ? X : 'M15 9a6 6 0 1 1-1.800-4.300M15 2.500v3h-3')
   $('reload').title = s.loading ? T.stop : T.reload; $('reload').setAttribute('aria-label', $('reload').title)
-  if (!editing) { $('u').value = s.url; typed = s.url }
+  // Another tab came to the front: its address replaces whatever was being typed for the old one.
+  if (!editing || s.front !== front) { $('u').value = s.url; typed = s.url; if (editing) $('u').select() }
+  front = s.front
   const L = $('lock'); L.textContent = ''; L.className = s.plain ? 'bad' : ''
   if (s.private) L.append(T.private_tab)
   L.append(s.plain ? T.insecure : icon(s.secure ? I.lock : I.lens))

@@ -22,8 +22,8 @@ unsafe fn guard(v: &WebView, id: u32) -> windows::core::Result<()> {
     unsafe {
         let (w, env) = (v.webview(), v.environment());
         let every = w.cast::<ICoreWebView2_22>().ok();
-        for h in dino::shield::hosts() {
-            let f = HSTRING::from(format!("*://*{h}/*"));
+        for f in dino::shield::hosts().flat_map(|h| [format!("*://*{h}/*"), format!("*://*{h}:*")]) {
+            let f = HSTRING::from(f);
             match &every { Some(e) => e.AddWebResourceRequestedFilterWithRequestSourceKinds(&f, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?, None => w.AddWebResourceRequestedFilter(&f, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)? }
         }
         let mut token = Default::default();

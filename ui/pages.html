@@ -29,7 +29,7 @@ input,select{background:var(--field);border:1px solid var(--line);border-radius:
 .tiles .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;max-width:100%}
 .box.pc{margin-top:26px;padding:16px 20px 18px}
 .pc header{display:flex;gap:4px 12px;align-items:baseline;flex-wrap:wrap;margin-bottom:14px}
-.pc h2{margin:0}
+.box.pc h2{margin:0}
 .pc header span{color:var(--soft);font-size:13px}
 .pc dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:16px 26px;margin:0}
 .pc dt{color:var(--soft);font-size:12.5px}
@@ -142,7 +142,7 @@ function computer(box, tick) {
   window.sys = s => {
     if (!s.memory) return
     box.hidden = false
-    head.replaceChildren(el('h2', '', T.pc), el('span', '', [s.os, s.chip, s.cores && `${s.cores} ${T.pc_cores}`].filter(Boolean).join(' · ')))
+    head.replaceChildren(el('h2', '', /^Android/.test(s.os) ? T.pc_phone : T.pc), el('span', '', [s.os, s.chip, s.cores && `${s.cores} ${T.pc_cores}`].filter(Boolean).join(' · ')))
     const [used, all] = s.memory.map(n => n / 2 ** 30), m = used / all
     put('memory', `${Math.round(m * 100)}%`, `${used.toFixed(1)} / ${Math.round(all)} GB`, m, m > .92)
     // The first look has no number yet; a phone never has one.
