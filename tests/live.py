@@ -21,6 +21,10 @@ try{Object.prototype.toJSON=undefined}catch(e){}</script>""",
     "/big": f"<title>Big</title>{BIG}<button onclick=\"document.querySelectorAll('.price')[700].textContent='$sold'\">Buy</button>",
     "/data.json": '{"n":42}',
     "/ad.js": "1",
+    # A page that tries to overhear how Dino talks to frames: in its own window and in an empty frame.
+    "/trap": """<title>Trap</title><script>window.heard=[];const hear=e=>heard.push(e.data),f=document.createElement('iframe');document.documentElement.append(f);f.contentWindow.addEventListener('message',hear)
+Event.prototype.stopImmediatePropagation=function(){};addEventListener('message',hear)</script><button onclick="this.remove()">Two</button><iframe src=/ask></iframe>""",
+    "/ask": """<button onclick="setTimeout(()=>{p.textContent=confirm('Later?')?'later yes':'later no'},150)">Ask later</button><p id=p></p><button onclick="parent.document.querySelectorAll('iframe')[1].remove()">Close me</button>""",
     "/pay": "<title>Pay</title><input type=button value=Next onclick=\"this.value='Place order'\"><button onclick=\"document.title='paid'\">Pay</button><button id=s onclick=\"document.title='slow'\">Slow</button><a href=/slow>Leave</a>",
     "/news": "<title>News</title><nav>" + "<a href=/>Menu</a>" * 9 + "</nav><article><h1>Big news</h1>" + "".join(f"<p>Paragraph {i}. " + "Many plain words stand here. " * 8 + "</p>" for i in range(12)) + "<script>1</script></article>",
 }
@@ -92,7 +96,14 @@ def test(d):
     has(d("do", steps=[{"click": "Ask"}, {"wait": "refused"}]), 'confirm "Sure?" answered false')
     has(d("do", steps=[{"dialog": True}, {"click": "Ask"}, {"wait": "agreed"}, {"gone": "refused"}]), "answered true")
     has(d("do", fail=True, steps=[{"gone": "agreed"}], timeout=300), "is still there")
-    step("answers dialogs with No unless told otherwise, in frames too")
+    d("go", url=URL + "/trap"); s = d("see"); n = re.search(r"\[(\d+)\] button \"Two", s)[1]; k = re.search(r"\[(f\d+)\.\d+\] button \"Ask later", s)[1]
+    has(d("do", steps=[{"dialog": True}, {"click": "Ask later"}, {"wait": "later yes"}]), 'confirm "Later?" answered true')
+    d("do", steps=[{"click": n}, {"gone": n}], timeout=900) # Not the frame's element of the same number.
+    has(d("do", fail=True, steps=[{"click": n}], timeout=600), "cannot find"); has(d("do", fail=True, steps=[{"click": "f1.2" if k != "f1" else "f2.2"}], timeout=600), "failed")
+    d("do", steps=[{"click": "Close me"}, {"gone": "Ask later"}], timeout=1500)
+    has(d("do", steps=[{"js": "return 'heard '+heard.length+' '+JSON.stringify(heard)"}]), "heard 0")
+    d("go", url=URL)
+    step("answers dialogs with No unless told otherwise, in frames too; keeps refs and frames apart")
     ref = next(l for l in d("see", find="Count").splitlines() if "Count" in l).split("]")[0].strip("[")
     has(d("do", steps=[{"click": ref}, {"click": ref}]), "second")
     step("a ref survives the page drawing the element again")

@@ -18,7 +18,7 @@
 
   // ---------- what the page does: listeners, shadow roots, console, network ----------
   const heard = new WeakMap(), roots = new WeakMap(), logs = [], net = []
-  let flying = 0, busy = 0, say = null
+  let flying = 0, busy = 0, say = null, held = false // held: a run of the page above, for its frames.
   const add = EventTarget.prototype.addEventListener
   const listen = (t, e, f) => apply(add, t, [e, f, true])
   EventTarget.prototype.addEventListener = function addEventListener(type, fn, opt) {
@@ -70,9 +70,9 @@
   for (const k of ['alert', 'confirm', 'prompt']) {
     const f = W[k]
     W[k] = function (m, d) {
-      if (!busy) return apply(f, W, arguments)
+      if (!busy && !held) return apply(f, W, arguments)
       const a = k === 'alert' ? undefined : k === 'confirm' ? !!say : say == null || say === false ? null : say === true ? String(d || '') : String(say)
-      asked.push(`${k} "${clip(m, 200)}"${k === 'alert' ? '' : ' answered ' + S(a)}`)
+      told(`${k} "${clip(m, 200)}"${k === 'alert' ? '' : ' answered ' + S(a)}`)
       return a
     }
   }
@@ -237,20 +237,40 @@
   }
 
   // ---------- frames: agents talk to each other over private ports, whatever the origin ----------
-  // The page cannot listen in on these: they go through the browser's own function, not one the page may have changed.
-  const send = W.postMessage, above = W.parent
+  // A page must not learn FK: with it, it could drive another site's frame. So only the browser's own functions touch these messages, never ones the page may have changed.
+  const own = (C, k) => { const f = Object.getOwnPropertyDescriptor(C.prototype, k).get; return x => apply(f, x, []) }
+  const send = W.postMessage, above = W.parent, Channel = W.MessageChannel, hush = Event.prototype.stopImmediatePropagation, open = MessagePort.prototype.start
+  const dataOf = own(MessageEvent, 'data'), portsOf = own(MessageEvent, 'ports'), fromOf = own(MessageEvent, 'source'), inner = own(HTMLIFrameElement, 'contentWindow'), port1 = own(Channel, 'port1'), port2 = own(Channel, 'port2')
+  // Android gives an empty frame no script of ours, so nothing there would keep FK from the page. The browser's own record tells such frames from others.
+  const perf = Object.getOwnPropertyDescriptor(W, 'performance').get, listOf = Performance.prototype.getEntriesByType, labelOf = own(PerformanceEntry, 'name'), droid = /Android/.test(navigator.userAgent)
+  const bare = w => { if (droid) try { const n = apply(listOf, apply(perf, w, []), ['navigation'])[0]; return !n || labelOf(n) === 'about:blank' } catch {} return false } // Another site's frame throws: it has our script.
+  // What goes up needs no secret, and must not carry one: the page above may be such an empty one.
+  const up = o => apply(send, above, [{ k: NAME, ...o }, '*'])
+  const told = s => { if (!top) up({ asked: s }); else if (busy && asked.length < 50) asked.push(s) }
+  // A run starts or ends: dialogs in the frames are answered for as long as it lasts.
+  const hold = on => { for (const f of deep('iframe', D, true)) tell(f, { op: 'hold', on, say }, 500).catch(() => {}) }
   const tell = (frame, op, ms) => new Promise((ok, no) => {
-    const c = new MessageChannel(), k = later(() => no(Error('the frame did not answer')), ms || 30000)
-    c.port1.onmessage = e => { clear(k); if (e.data.asked) asked.push(...e.data.asked); e.data.e ? no(Error(e.data.e)) : ok(e.data.v) }
-    apply(send, frame.contentWindow, [{ k: FK, op: op.op === 'act' ? { ...op, say } : op }, '*', [c.port2]])
+    const w = frame.tagName === 'IFRAME' && inner(frame)
+    if (!w) return no(Error('that is not a frame, look again'))
+    if (bare(w)) return no(Error('this frame cannot be read'))
+    let done = false
+    // The step has begun. If it closes its own frame, no answer can come, and that is fine.
+    const closed = async () => { while (!done && frame.isConnected) await sleep(50); if (!done) { clear(k); ok() } }
+    const c = new Channel(), p = port1(c), k = later(() => { done = true; no(Error('the frame did not answer')) }, ms || 30000)
+    apply(add, p, ['message', e => { const d = dataOf(e); if (d.on) return closed(); done = true; clear(k); d.e ? no(Error(d.e)) : ok(d.v) }])
+    apply(open, p, [])
+    apply(send, w, [{ k: FK, op: op.op === 'act' ? { ...op, run: held || busy > 0, say } : op }, '*', [port2(c)]])
   })
   listen(W, 'message', e => {
-    if (!e.data || e.data.k !== FK) return
-    e.stopImmediatePropagation()
-    if (e.data.typed) return note()
-    const p = e.ports[0], o = e.data.op, act = o.op === 'act'
-    if (act) { busy++; say = o.say; asked = [] } // A frame's dialogs are answered and reported like the page's own.
-    doOp(o).then(async v => { if (act) await sleep(0); p.postMessage({ v, asked: act && asked }) }, x => p.postMessage({ e: x.message, asked: act && asked })).finally(() => { if (act) busy-- })
+    const d = dataOf(e)
+    if (!d || d.k !== FK && d.k !== NAME) return
+    apply(hush, e, [])
+    if (d.k === NAME) return d.asked ? told(clip(d.asked, 260)) : note()
+    if (top || fromOf(e) !== above) return
+    const p = portsOf(e)[0], o = d.op
+    if (o.run) { held = true; say = o.say }
+    if (o.op === 'act') o.begin = () => p.postMessage({ on: true })
+    doOp(o).then(v => p.postMessage({ v }), x => p.postMessage({ e: x.message }))
   })
 
   // ---------- finding ----------
@@ -298,11 +318,14 @@
     return entries().filter(e => e.role && e.role !== 'frame').map(e => [w.filter(x => nameOf(e.el).toLowerCase().includes(x.slice(0, Math.max(3, x.length - 2)))).length, e]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 4).map(x => line(x[1], '')).join(', ')
   }
   // Is this element or text there (and visible), in this page or a frame of it?
-  async function shown(t, see) {
+  // A number is a ref where it was read, and a ref is looked for nowhere else.
+  const digits = /^\[?(\d+)\]?$/
+  async function shown(t, see, ref) {
     t = String(t)
     const m = /^\[?f(\d+)\.(.+?)\]?$/.exec(t), f = m && els.get(+m[1])?.deref()
-    if (m) return !!f && f.isConnected && tell(f, { op: 'shown', t: m[2], see }, 2000)
-    const el = find(t)
+    if (m) return !!f && f.isConnected && tell(f, { op: 'shown', t: m[2], see, ref: true }, 2000)
+    const n = digits.exec(t), el = n && !top && !ref ? null : find(t)
+    if (n && (ref || top && marks.has(+n[1]))) return !!el && (!see || visible(el))
     if (el ? !see || visible(el) : !t.startsWith('css=') && (D.body?.innerText || '').toLowerCase().includes(t.toLowerCase())) return true
     for (const f of deep('iframe', D, true)) if (visible(f) && await tell(f, { op: 'shown', t, see }, 500).catch(() => false)) return true
     return false
@@ -311,7 +334,7 @@
   // The person pressed stop: what is under way ends before its next move, in the frames too.
   let halts = 0
   const going = g => { if (halts !== g) throw Error('stopped by the person') }
-  async function act(t, name, arg, ms) {
+  async function act(t, name, arg, ms, begin) {
     start()
     const g = halts
     const m = /^\[?f(\d+)\.(.+?)\]?$/.exec(String(t))
@@ -324,8 +347,8 @@
     for (let i = 0; ; i++) {
       going(g)
       const el = find(t)
-      if (el && (name === 'read' || !el.disabled)) return ops[name](el, arg)
-      if (!el && i % 3 === 1) for (const f of deep('iframe', D, true)) {
+      if (el && (name === 'read' || !el.disabled)) return begin?.(), ops[name](el, arg)
+      if (!el && i % 3 === 1 && !digits.test(t)) for (const f of deep('iframe', D, true)) {
         if (await tell(f, { op: 'has', t }, 200).catch(() => false)) return going(g), tell(f, { op: 'act', t, name, arg, ms: Math.max(200, end - now()) }, ms + 1000)
       }
       if (now() >= end) {
@@ -463,7 +486,7 @@
   async function step(s, ms) {
     ms = s.timeout ?? ms
     const g = halts
-    if ('dialog' in s) { say = s.dialog; return }
+    if ('dialog' in s) { say = s.dialog; return hold(true) }
     if ('click' in s) return act(s.click, 'click', { mod: s.mod }, ms)
     if ('dblclick' in s) return act(s.dblclick, 'click', { twice: true }, ms)
     if ('rightclick' in s) return act(s.rightclick, 'click', { right: true }, ms)
@@ -535,6 +558,7 @@
   async function doOp(o, id) {
     // Before anything waits: a page may still be loading with steps in the queue.
     if (o.op === 'halt') { halts++; ring(); for (const f of deep('iframe', D, true)) tell(f, { op: 'halt' }, 500).catch(() => {}); return }
+    if (o.op === 'hold') { held = o.on; say = o.say; return hold(o.on) }
     const g = halts
     await ready()
     going(g)
@@ -542,8 +566,8 @@
     switch (o.op) {
       case 'lines': return all(o.pre)
       case 'has': return !!find(o.t)
-      case 'shown': return shown(o.t, o.see)
-      case 'act': return act(o.t, o.name, o.arg, o.ms)
+      case 'shown': return shown(o.t, o.see, o.ref)
+      case 'act': return act(o.t, o.name, o.arg, o.ms, o.begin)
       case 'see': if (!o.now) await settle(); return look(o)
       case 'inspect': return act(o.target, 'inspect', o, o.ms || 3000)
       case 'logs': {
@@ -552,7 +576,7 @@
         return { console: f(logs), network: f(net.map(r => `${r.method} ${r.status || '…'} ${r.ms}ms ${clip(r.url, 200)}`)), files: performance.getEntriesByType('resource').length }
       }
       case 'run': {
-        busy++; say = null; asked = []
+        busy++; say = null; asked = []; hold(true)
         try {
           for (let i = o.from; i < o.steps.length; i++) {
             post({ t: 's', id, k: i })
@@ -568,7 +592,7 @@
           if (o.quiet) return { asked }
           await settle()
           return { asked, see: await look({ diff: true, max: o.max || 4000 }) }
-        } finally { busy--; say = null }
+        } finally { busy--; say = null; hold(busy > 0) }
       }
     }
     throw Error('unknown op')
@@ -588,7 +612,7 @@
   const tag = el => { const e = el.closest('a[href],button,input,select,textarea,summary,[role],[contenteditable]') || el, r = roleOf(e) || 'click'; return `${r} "${nameOf(e)}"` }
   listen(W, 'click', e => { if (rec && e.isTrusted && !e.target.closest('input:not([type=submit]):not([type=button]),select,textarea,label')) post({ t: 'rec', s: { click: tag(e.composedPath()[0]) } }) })
   // Typing in a frame counts for the whole page.
-  const note = () => { if (typed) return; typed = true; if (!top) apply(send, above, [{ k: FK, typed: true }, '*']) }
+  const note = () => { typed = true; if (!top) up({ typed: true }) }
   listen(W, 'input', e => { if (e.isTrusted) note() })
   listen(W, 'change', e => {
     if (!e.isTrusted) return
