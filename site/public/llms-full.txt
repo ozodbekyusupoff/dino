@@ -87,14 +87,14 @@ The AI sees your open tabs and can act on sites where you are signed in, so conn
 ## Download
 
 - [Dino-Setup.exe](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-Setup.exe), 0.7 MB
-- [Dino.dmg](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino.dmg), 1.6 MB
-- [Dino.apk](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino.apk), 3.7 MB
-- [Dino-amd64.deb](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.deb), 0.8 MB
-- [Dino-arm64.deb](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.deb), 0.8 MB
-- [Dino-amd64.rpm](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.rpm), 0.8 MB
-- [Dino-arm64.rpm](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.rpm), 0.8 MB
-- [Dino-amd64.pkg.tar.zst](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.pkg.tar.zst), 0.8 MB
-- [Dino-arm64.pkg.tar.zst](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.pkg.tar.zst), 0.8 MB
+- [Dino.dmg](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino.dmg), 1.7 MB
+- [Dino.apk](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino.apk), 4.1 MB
+- [Dino-amd64.deb](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.deb), 0.9 MB
+- [Dino-arm64.deb](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.deb), 0.9 MB
+- [Dino-amd64.rpm](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.rpm), 0.9 MB
+- [Dino-arm64.rpm](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.rpm), 0.9 MB
+- [Dino-amd64.pkg.tar.zst](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-amd64.pkg.tar.zst), 0.9 MB
+- [Dino-arm64.pkg.tar.zst](https://github.com/ozodbekyusupoff/dino/releases/latest/download/Dino-arm64.pkg.tar.zst), 0.9 MB
 
 - Windows 10 and 11. Not signed yet, so SmartScreen may warn you: choose More info, then Run anyway.
 - macOS 12 or newer, Apple and Intel. Not notarised by Apple: after the first try, open System Settings, Privacy & Security, and press Open Anyway.

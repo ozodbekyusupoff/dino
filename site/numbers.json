@@ -32,14 +32,14 @@
  "own": 32,
  "files": {
   "Dino-Setup.exe": 0.7,
-  "Dino.dmg": 1.6,
-  "Dino.apk": 3.7,
-  "Dino-amd64.deb": 0.8,
-  "Dino-arm64.deb": 0.8,
-  "Dino-amd64.rpm": 0.8,
-  "Dino-arm64.rpm": 0.8,
-  "Dino-amd64.pkg.tar.zst": 0.8,
-  "Dino-arm64.pkg.tar.zst": 0.8
+  "Dino.dmg": 1.7,
+  "Dino.apk": 4.1,
+  "Dino-amd64.deb": 0.9,
+  "Dino-arm64.deb": 0.9,
+  "Dino-amd64.rpm": 0.9,
+  "Dino-arm64.rpm": 0.9,
+  "Dino-amd64.pkg.tar.zst": 0.9,
+  "Dino-arm64.pkg.tar.zst": 0.9
  },
  "chrome": "159",
  "fps": 120,
