@@ -1,5 +1,5 @@
 target
 dist
 .DS_Store
-site/.firebase
 android/build
+site/.firebase

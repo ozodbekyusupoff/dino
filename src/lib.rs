@@ -39,3 +39,11 @@ pub fn random() -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 pub fn encode(s: &str) -> String { url::form_urlencoded::byte_serialize(s.as_bytes()).collect() }
+
+#[cfg(feature = "trace")]
+pub fn trace(s: String) {
+    use std::io::Write;
+    let Some(p) = std::env::var_os("DINO_TRACE") else { return };
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() % 1_000_000);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{t} {}", s.chars().take(300).collect::<String>()); }
+}

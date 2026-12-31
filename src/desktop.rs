@@ -77,6 +77,8 @@ impl Desk {
 
 impl Shell for Desk {
     fn open(&mut self, tab: u32, url: &str, private: bool, agent: &str) {
+        #[cfg(feature = "trace")]
+        dino::trace(format!("open {tab} {url}"));
         let post = self.post();
         let p = [(); 9].map(|_| post.clone());
         let [p1, p2, p3, p4, p5, p6, p7, p8, _] = p;
@@ -132,7 +134,7 @@ impl Shell for Desk {
         self.layout();
         if new && let Some(v) = self.tabs.get(&tab) { let _ = v.focus(); }
     }
-    fn load(&mut self, tab: u32, url: &str) { if let Some(v) = self.tabs.get(&tab) { let _ = v.load_url(url); } }
+    fn load(&mut self, tab: u32, url: &str) { #[cfg(feature = "trace")] dino::trace(format!("load {tab} {url}")); if let Some(v) = self.tabs.get(&tab) { let _ = v.load_url(url); } }
     fn nav(&mut self, tab: u32, nav: Nav) {
         let Some(v) = self.tabs.get(&tab) else { return };
         let _ = match nav { Nav::Back => v.go_back(), Nav::Forward => v.go_forward(), Nav::Reload => v.reload(), Nav::Stop => v.evaluate_script("window.stop()") };

@@ -1,0 +1,8 @@
+# Dino
+
+> Dino is a 1.6 MB web browser written in Rust with an MCP server inside. Free for Windows, macOS, Linux and Android.
+
+- Site: https://dino-browser.web.app/
+- Source and downloads: https://github.com/ozodbekyusupoff/dino
+- MCP server: run `dino mcp` (stdio). Tools: go, see, do, flows, tabs, inspect, logs, shot.
+- Developer: [Ozodbek Yusupov (Ozodbek Sobirjonovich)](https://ozodbeksobirjonovich.uz)

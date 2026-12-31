@@ -35,6 +35,7 @@ pub trait Shell {
     fn quit(&mut self);
 }
 
+#[cfg_attr(feature = "trace", derive(Debug))]
 pub enum Msg {
     /// From the bar, which only shows Dino's own document.
     Bar(String),
@@ -58,6 +59,7 @@ pub enum Msg {
     Tick,
     Save,
 }
+#[cfg_attr(feature = "trace", derive(Debug))]
 pub enum Ask { Tab(Option<u32>), Tabs, New(String, bool), Close(u32), Front(u32), Load(u32, String), Nav(u32, Nav), Run(u32, u64, Value), Shot(u32, u64), Flows, Flow(String), SaveFlow(String, Vec<Value>), DropFlow(String) }
 #[derive(Debug)]
 pub enum Ev { Done(Value), Fail(String), Start(usize), Value(usize, Value), Step(usize), Gone }
@@ -203,6 +205,8 @@ impl<S: Shell> Browser<S> {
     }
 
     pub fn on(&mut self, m: Msg) {
+        #[cfg(feature = "trace")]
+        crate::trace(format!("{m:?}"));
         match m {
             Msg::Bar(s) => if let Ok(v) = serde_json::from_str::<Value>(&s) { self.command(v["cmd"].as_str().unwrap_or(""), &v) },
             Msg::Command(c) => self.command(&c, &Value::Null),

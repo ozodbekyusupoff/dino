@@ -9,6 +9,9 @@ repository = "https://github.com/ozodbekyusupoff/dino"
 [lib]
 crate-type = ["rlib", "cdylib"]
 
+[features]
+trace = [] # Writes every message of the core to the file named in DINO_TRACE.
+
 [dependencies]
 getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
