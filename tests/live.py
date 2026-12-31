@@ -1,6 +1,6 @@
 """Drives a real Dino over its MCP stdio server: python3 tests/live.py path/to/dino [bench|phone]
 phone: DINO_ADDR and DINO_TOKEN point at a phone whose ports adb forwards."""
-import base64, glob, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.parse, socket
+import base64, glob, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, time, urllib.parse, socket
 
 BIG = "".join(f'<div class=card><h3>Item {i}</h3><span class=price>${i}</span><a href="/item?{i}">More {i}</a></div>' for i in range(1500))
 FORM = "".join(f'<label>Field {i}<input name=f{i}></label>' for i in range(20))
@@ -21,7 +21,7 @@ try{Object.prototype.toJSON=undefined}catch(e){}</script>""",
     "/big": f"<title>Big</title>{BIG}<button onclick=\"document.querySelectorAll('.price')[700].textContent='$sold'\">Buy</button>",
     "/data.json": '{"n":42}',
     "/ad.js": "1",
-    "/pay": "<title>Pay</title><input type=button value=Next onclick=\"this.value='Place order'\"><button onclick=\"document.title='paid'\">Pay</button><button id=s onclick=\"document.title='slow'\">Slow</button>",
+    "/pay": "<title>Pay</title><input type=button value=Next onclick=\"this.value='Place order'\"><button onclick=\"document.title='paid'\">Pay</button><button id=s onclick=\"document.title='slow'\">Slow</button><a href=/slow>Leave</a>",
     "/news": "<title>News</title><nav>" + "<a href=/>Menu</a>" * 9 + "</nav><article><h1>Big news</h1>" + "".join(f"<p>Paragraph {i}. " + "Many plain words stand here. " * 8 + "</p>" for i in range(12)) + "<script>1</script></article>",
 }
 
@@ -32,6 +32,9 @@ class H(http.server.BaseHTTPRequestHandler):
         path, _, q = self.path.partition("?")
         H.seen.append(self.path)
         body, kind = PAGES.get(path, ""), "text/html; charset=utf-8"
+        if path == "/slow": # The button is there long before the page is whole.
+            self.send_response(200); self.send_header("Content-Type", kind); self.end_headers()
+            self.wfile.write(b"<title>Loading</title><button onclick=\"document.title='paid'\">Pay</button>" + b" " * 2000); self.wfile.flush(); time.sleep(1.6); return
         if path == "/thanks": body = f"<title>Thanks</title><h1>Thank you</h1><p id=q>{q.replace('<', '')}</p>"
         if path.endswith(".js"): kind = "text/javascript"
         if path.endswith(".json"): kind = "application/json"
@@ -161,17 +164,20 @@ def new(d):
     d("go", url=URL + "/pay")
     has(d("do", fail=True, steps=[{"click": "Next"}, {"click": "Next"}], timeout=400), "step 2 of 2 failed", "cannot find")
     person = d.again()
-    for steps in ([{"wait": 1200}, {"click": "Pay"}], [{"js": "s.disabled=true;setTimeout(()=>{s.disabled=false},900)"}, {"click": "Slow"}]):
+    for steps in ([{"wait": 1200}, {"click": "Pay"}], [{"js": "s.disabled=true;setTimeout(()=>{s.disabled=false},900)"}, {"click": "Slow"}], [{"click": "Leave"}, {"click": "Pay"}]):
         d.ask("tools/call", {"name": "do", "arguments": {"steps": steps}}); time.sleep(.5)
         person.raw("dino/command", {"cmd": "pause"}); has(d.p.stdout.readline(), "paused AI control")
         time.sleep(1.5); person.raw("dino/command", {"cmd": "pause"}); time.sleep(.3)
-        assert js("document.title") == "Pay", "a step went on after the person pressed stop"
-    person.p.stdin.close()
+        assert js("document.title") in ("Pay", "Loading"), "a step went on after the person pressed stop"
+    person.p.stdin.close(); d("go", url=URL + "/news")
     step("the stop button ends what is under way")
     ids = lambda: [int(l.split()[0]) for l in d("tabs").splitlines()]
     d("go", url=URL + "/news?hush", private=True); d("tabs", front=ids()[-1]); time.sleep(.3); press("shield"); d("tabs", front=ids()[0])
     d("tabs", close=ids()[-1]); time.sleep(.5); press("shield"); press("shield")
-    f = open(os.path.join(d.home, "dino.json"), encoding="utf-8").read(); assert "hush" not in f and '"open":[]' in f, f[:900]
+    for _ in range(40): # It is written every few seconds.
+        time.sleep(.5); f = open(os.path.join(d.home, "dino.json"), encoding="utf-8").read(); assert "hush" not in f, f
+        if '"open":[]' in f: break
+    assert '"open":[]' in f, f[-900:]
     step("a private tab leaves nothing in the file")
     for p in "abc": d("go", url=URL + "/news#" + p, new=True)
     l = ids(); last, one = l[-1], l[1]
@@ -180,6 +186,8 @@ def new(d):
     press("@1:g_close"); assert l[-2] not in ids() and one not in ids(), ids()
     step("pinned tabs and groups")
     d("tabs", front=ids()[-1]); press("home"); time.sleep(4); has(d("see"), " GB", "%")
+    d("do", steps=[{"click": re.findall(r"\[(\d+)\] button", d("see"))[-1]}]); time.sleep(.7)
+    d("tabs", front=ids()[0]); time.sleep(.5); assert size() == [w - 340, h], size()
     step("start page shows the computer's state")
 
 def step(s): print("ok  ", s, flush=True)
@@ -199,6 +207,9 @@ if __name__ == "__main__":
     home = tempfile.mkdtemp(prefix="dino-live-")
     d = Dino(os.path.abspath(sys.argv[1]), home)
     try: (bench if "bench" in sys.argv else new if "new" in sys.argv else test)(d); print("all good")
+    except AssertionError:
+        for t in ("tabs", "see"): print("left at", d.raw("tools/call", {"name": t, "arguments": {}})["result"]["content"][0].get("text", "")[:600])
+        raise
     finally:
         d.p.stdin.close()
         if PHONE: pass

@@ -72,7 +72,7 @@ function nameGroup(id) {
   const e = shownTabs?.querySelector(`.group[data-g="${id}"]`)
   if (!e || !e.offsetParent) return // The other list of tabs is hidden.
   naming = id
-  const i = el('input'), end = ok => { if (naming !== id) return; naming = 0; if (ok) send({ cmd: 'named', group: id, name: i.value }); i.replaceWith(el('span', '', i.value || `${T.group} ${id}`)) }
+  const i = el('input'), end = ok => { if (naming !== id) return; naming = 0; if (ok) send({ cmd: 'named', group: id, name: i.value }); i.replaceWith(el('span', '', (ok ? i.value : e.dataset.name) || `${T.group} ${id}`)) }
   i.value = e.dataset.name; i.placeholder = T.group; i.setAttribute('aria-label', T.g_name); i.maxLength = 40
   i.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') end(true); if (ev.key === 'Escape') end(false) }
   i.onblur = () => end(true)

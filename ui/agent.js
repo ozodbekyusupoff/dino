@@ -516,12 +516,15 @@
   }
   const clip2 = (s, n) => (s = String(s || '').replace(/\n{3,}/g, '\n\n')).length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s
   async function doOp(o, id) {
+    // Before anything waits: a page may still be loading with steps in the queue.
+    if (o.op === 'halt') { halts++; ring(); for (const f of deep('iframe', D, true)) tell(f, { op: 'halt' }, 500).catch(() => {}); return }
+    const g = halts
     await ready()
+    going(g)
     start()
     switch (o.op) {
       case 'lines': return all(o.pre)
       case 'has': return !!find(o.t)
-      case 'halt': halts++; ring(); for (const f of deep('iframe', D, true)) tell(f, { op: 'halt' }, 500).catch(() => {}); return
       case 'act': return act(o.t, o.name, o.arg, o.ms)
       case 'see': if (!o.now) await settle(); return look(o)
       case 'inspect': return act(o.target, 'inspect', o, o.ms || 3000)
@@ -532,7 +535,6 @@
       }
       case 'run': {
         busy++; say = null; asked = []
-        const g = halts
         try {
           for (let i = o.from; i < o.steps.length; i++) {
             post({ t: 's', id, k: i })

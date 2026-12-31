@@ -87,7 +87,7 @@ impl Tab { fn robot(&self, secs: u64) -> bool { self.agent_at.is_some_and(|t| t.
 
 pub struct Browser<S: Shell> {
     pub shell: S, pub tabs: Vec<Tab>, pub front: u32, pub data: Data,
-    /// Sites whose ads were allowed in a private tab.
+    /// Sites where a private tab does the opposite of the saved choice.
     open: Vec<String>, closed: Vec<String>, next: u32, calls: HashMap<u64, (u32, Sender<Ev>)>, navs: Vec<(u32, Sender<Ev>, bool)>,
     paused: bool, rec: Option<(u32, Vec<Value>)>, lang: String, outside: Option<String>, changed: bool, os: &'static str, finding: String, ready: bool,
     split: Option<(u32, u32)>, panel: bool, log: VecDeque<Value>,
@@ -179,7 +179,7 @@ impl<S: Shell> Browser<S> {
         let v = self.data.settings.vertical;
         self.shell.frame(if v { 236 } else { 0 }, if self.panel { 340 } else { 0 }, if v { 50 } else { 88 });
     }
-    fn shielded(&self, t: &Tab) -> bool { let h = shield::host(&t.url); self.data.settings.shield && !self.data.open.contains(&h) && !(t.private && self.open.contains(&h)) }
+    fn shielded(&self, t: &Tab) -> bool { let h = shield::host(&t.url); self.data.settings.shield && self.data.open.contains(&h) == (t.private && self.open.contains(&h)) }
     fn guard(&self, id: u32) { if let Some(t) = self.tabs.iter().find(|t| t.id == id) { self.shell.shield(id, self.shielded(t)) } }
     /// Pinned tabs come first, and the tabs of a group stand together where its first one is.
     fn tidy(&mut self) {
@@ -341,9 +341,9 @@ impl<S: Shell> Browser<S> {
             Msg::Shot(id, r) => if let Some((_, tx)) = self.calls.remove(&id) { let _ = tx.send(match r { Ok((b, kind)) => Ev::Done(json!({ "data": base64(&b), "mime": kind })), Err(e) => Ev::Fail(e) }); },
             Msg::Ask(a, tx) => self.ask(a, tx),
             Msg::Tick => {
-                // Tabs nobody looked at for ten minutes are asked whether they can sleep.
+                // Tabs nobody looked at for a while are asked whether they can sleep. A private one would lose its sign-in.
                 if self.data.settings.sleep {
-                    for t in self.tabs.iter().filter(|t| t.id != self.front && !t.asleep && !self.pair().is_some_and(|p| p.0 == t.id || p.1 == t.id) && t.used.elapsed() > SLEEP && !t.robot(600) && t.url.starts_with("http")) { self.call(t, 0, &json!({ "op": "idle" })) }
+                    for t in self.tabs.iter().filter(|t| t.id != self.front && !t.asleep && !t.private && !self.pair().is_some_and(|p| p.0 == t.id || p.1 == t.id) && t.used.elapsed() > SLEEP && !t.robot(600) && t.url.starts_with("http")) { self.call(t, 0, &json!({ "op": "idle" })) }
                 }
                 if self.data.dirty { self.save() }
                 self.changed |= self.tabs.iter().any(|t| t.agent_at.is_some());
@@ -354,6 +354,7 @@ impl<S: Shell> Browser<S> {
                 // The end of a call completes its line.
                 match self.log.iter_mut().rev().find(|x| x["n"] == v["n"]) {
                     Some(x) => { x["ms"] = v["ms"].clone(); if x["private"] != true { x["why"] = v["why"].clone() } else if !v["why"].is_null() { x["why"] = json!("…") } }
+                    None if v["tool"].is_null() => return, // The list was cleared during the call.
                     None => { let mut v = v.clone(); if v["tab"].is_null() { v["tab"] = json!(self.front) } if self.tabs.iter().any(|t| t.private && json!(t.id) == v["tab"]) { v["text"] = json!(""); v["private"] = json!(true) } v["at"] = json!(store::now()); self.log.push_back(v); if self.log.len() > 200 { self.log.pop_front(); } }
                 }
                 if let Some(x) = self.log.iter().rev().find(|x| x["n"] == v["n"]) { self.ai(&json!([x])) }
@@ -459,7 +460,7 @@ impl<S: Shell> Browser<S> {
                     self.changed = true;
                 }
             }
-            "find" if v.is_null() => { self.shell.focus(true); self.shell.bar("openFind()") }
+            "find" if v["text"].is_null() => { self.shell.focus(true); self.shell.bar("openFind()") }
             "find" => { self.finding = s("text"); let back = v["back"] == true; self.shell.js(self.front, &format!("window.find({},false,{back},true)", json!(self.finding))) }
             "zoomin" | "zoomout" | "zoom0" => if let Some(t) = self.tab(self.front) { t.zoom = match c { "zoomin" => (t.zoom + 0.1).min(4.0), "zoomout" => (t.zoom - 0.1).max(0.3), _ => 1.0 }; let z = t.zoom; self.shell.zoom(self.front, z); self.changed = true },
             "print" => self.shell.print(self.front),
@@ -467,7 +468,6 @@ impl<S: Shell> Browser<S> {
             "history" | "bookmarks" | "downloads" | "settings" | "flows" => self.page(c),
             "look" => { self.changed = true; self.ai(&json!(self.log)) }
             "forgetlog" => self.log.clear(),
-            "pick" => { let c = s("do"); self.command(&c, &Value::Null) }
             "tabmenu" => {
                 let Some(t) = self.tabs.iter().find(|t| t.id == id) else { return };
                 let l = |k: &str| text(&self.lang, k);
@@ -501,7 +501,7 @@ impl<S: Shell> Browser<S> {
                 let u = self.tab(self.front).map(|t| t.url.clone()).unwrap_or_default();
                 let h = shield::host(&u);
                 if h.is_empty() || !self.data.settings.shield { return }
-                // What is allowed in a private tab is forgotten with the last of them.
+                // What is switched in a private tab is forgotten with the last of them.
                 let open = if self.tab(self.front).is_some_and(|t| t.private) { &mut self.open } else { &mut self.data.open };
                 let had = open.len();
                 open.retain(|x| *x != h);
@@ -563,7 +563,7 @@ impl<S: Shell> Browser<S> {
             }
             // The page only hints; the address itself comes from the web view.
             "url" => if let Some(u) = self.shell.url(id) { let t = self.tab(id).unwrap(); if t.url != u && !u.is_empty() { t.url = u.clone(); let (title, private) = (t.title.clone(), t.private); if !private && u.starts_with("http") { self.data.visit(&u, &title) } self.changed = true } },
-            "icon" => { let u = v["u"].as_str().unwrap_or(""); if (u.starts_with("http") || u.starts_with("data:image/")) && u.len() < 20000 { t.icon = u.into(); let (h, private) = (shield::host(&t.url), t.private); if !private && u.len() < 500 && !h.is_empty() { if self.data.icons.len() > 1000 { self.data.icons.clear() } self.data.icons.insert(h, u.into()); } self.changed = true } }
+            "icon" => { let u = v["u"].as_str().unwrap_or(""); if (u.starts_with("http") || u.starts_with("data:image/")) && u.len() < 20000 && (!t.private || u.starts_with("data:")) { t.icon = u.into(); let (h, private) = (shield::host(&t.url), t.private); if !private && u.len() < 500 && !h.is_empty() { if self.data.icons.len() > 1000 { self.data.icons.clear() } self.data.icons.insert(h, u.into()); } self.changed = true } }
             "text" => { t.reads = true; self.changed |= id == front }
             // A press in the other half of a split.
             "touch" => if id != front && self.pair().is_some_and(|p| p.0 == id || p.1 == id) { self.show(id) },
@@ -590,7 +590,7 @@ impl<S: Shell> Browser<S> {
             }
             "open" => { let u = s("url"); if let Some(u) = store::resolve(&u, &self.data.settings.search) { if v["new"] == true { let i = self.add(u, false, false); self.show(i) } else { self.load(id, u) } } return }
             "forget" => { let u = s("url"); match s("what").as_str() { "history" => self.data.history.retain(|p| p.url != u), "bookmarks" => self.data.bookmarks.retain(|p| p.url != u), "downloads" => self.data.downloads.retain(|d| d.path != u), "flows" => { self.data.flows.remove(&u); } _ => {} } self.data.dirty = true }
-            "clear" => { self.data.history.clear(); self.data.downloads.clear(); self.closed.clear(); self.data.icons.clear(); self.log.clear(); self.shell.clear(); self.data.dirty = true; self.save() }
+            "clear" => { self.data.history.clear(); self.data.downloads.clear(); self.closed.clear(); self.data.icons.clear(); self.log.clear(); self.shell.all("typeof aiWipe==='function'&&aiWipe()"); self.shell.clear(); self.data.dirty = true; self.save() }
             "set" => {
                 let x = &mut self.data.settings;
                 match s("key").as_str() { "search" => x.search = s("value"), "lang" => x.lang = s("value"), "home" => x.home = s("value"), "restore" => x.restore = v["value"] == true, "sleep" => x.sleep = v["value"] == true, "updates" => x.updates = v["value"] == true, "shield" => x.shield = v["value"] == true, "vertical" => x.vertical = v["value"] == true, "theme" => x.theme = s("value"), "color" => x.color = s("value"), "ai" => x.ai = v["value"] == true, _ => {} }
@@ -599,6 +599,7 @@ impl<S: Shell> Browser<S> {
                 match s("key").as_str() { "theme" => { let t = self.data.settings.theme.clone(); self.shell.theme(&t) } "vertical" => self.frame(), "shield" => for t in self.tabs.iter().filter(|t| !t.asleep) { self.guard(t.id) }, _ => {} }
                 self.shell.bar("hi()");
             }
+            "panel" | "settings" => return self.command(cmd, &Value::Null),
             "file" => return self.command("openfile", &json!({ "arg": s("path") })),
             "reveal" => return self.command("reveal", &json!({ "arg": s("path") })),
             "rename" => { if let (Some(f), n) = (self.data.flows.remove(&s("url")), s("to")) { self.data.flows.insert(if n.trim().is_empty() { s("url") } else { n.trim().into() }, f); self.data.dirty = true } }

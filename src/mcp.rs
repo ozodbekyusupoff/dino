@@ -271,7 +271,7 @@ fn reason(e: &str, a: &Value) -> String {
 fn watched(name: &str, a: &Value) -> Result<Value, String> {
     let (n, at) = (CALL.fetch_add(1, Ordering::Relaxed), Instant::now());
     let tell = |v: Value| if let Some(s) = SERVER.get() { (s.post)(Msg::Ai(v)) };
-    tell(json!({ "n": n, "tool": name, "text": brief(name, a), "tab": a["tab"] }));
+    tell(json!({ "n": n, "tool": name, "text": brief(name, a), "tab": a["tab"], "private": a["private"] == true }));
     let r = tool(name, a);
     tell(json!({ "n": n, "ms": (at.elapsed().as_secs_f64() * 1e4).round() / 10.0, "why": r.as_ref().err().map(|e| reason(e, a)) }));
     r

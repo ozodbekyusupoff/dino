@@ -6,7 +6,7 @@
 - [MCP browser for Claude, Cursor and VS Code: Dino guide](https://dinobrowser.web.app/mcp/): How to let Claude Code, Cursor or VS Code use a real browser over MCP: install Dino, add one line, and give it a task. All 8 tools explained.
 - [Dino or Playwright MCP: measured speed and differences](https://dinobrowser.web.app/compare/): Dino, Playwright MCP and the Playwright library on the same tasks: filling forms, reading large pages, start time. Real numbers, and what each does better.
 - [Download Dino browser for Windows, macOS, Linux, Android](https://dinobrowser.web.app/download/): Free download of Dino 0.2.0: Windows installer, macOS dmg, deb, rpm and Arch packages, Android APK. File sizes, requirements and how to install.
-- [Dino browser privacy: what is stored and what is sent](https://dinobrowser.web.app/privacy/): Dino has no account, no telemetry and no ads. What stays on your computer, the one request Dino makes itself, and what a connected AI can see.
+- [Dino browser privacy: what is stored and what is sent](https://dinobrowser.web.app/privacy/): Dino has no account, no telemetry and no ads. What stays on your computer, what Dino asks for itself, and what a connected AI can see.
 - [Everything in one file](https://dinobrowser.web.app/llms-full.txt)
 - [Source code and releases](https://github.com/ozodbekyusupoff/dino)
 - Languages: [English](https://dinobrowser.web.app/), [Русский](https://dinobrowser.web.app/ru/), [O‘zbekcha](https://dinobrowser.web.app/uz/)

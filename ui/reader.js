@@ -4,7 +4,8 @@
   if (old) { old.remove(); return }
   const score = e => { let n = 0; for (const p of e.querySelectorAll('p')) n += p.textContent.length; return n / (1 + e.querySelectorAll('a').length * .02) }
   // The smallest element that still holds most of the page's running text.
-  let best = document.querySelector('article') || document.querySelector('main,[role=main]') || document.body, full = score(best)
+  const top = [...document.querySelectorAll('article')].sort((a, b) => score(b) - score(a))[0]
+  let best = top && score(top) > score(document.body) * .4 ? top : document.querySelector('main,[role=main]') || document.body, full = score(best)
   for (;;) { const k = [...best.children].find(c => score(c) > full * .85); if (!k) break; best = k }
   const KEEP = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE', 'EM', 'STRONG', 'B', 'I', 'A', 'IMG', 'FIGURE', 'FIGCAPTION', 'BR', 'TABLE', 'TBODY', 'THEAD', 'TR', 'TD', 'TH', 'SUP', 'SUB', 'HR'])
   const DROP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'NAV', 'ASIDE', 'FOOTER', 'FORM', 'BUTTON', 'IFRAME', 'INPUT', 'SELECT', 'TEXTAREA', 'svg', 'VIDEO', 'AUDIO'])

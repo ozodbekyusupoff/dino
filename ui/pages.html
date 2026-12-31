@@ -172,7 +172,7 @@ const views = {
     if (tiles.length) { const g = el('div', 'tiles'); for (const p of tiles) { const b = at('button', '', null, open(p)); b.title = p.url; b.append(pic(p.url), el('span', 'n', p.title || short(p.url))); g.append(b) } main.append(g) }
     const pc = el('section', 'box pc'); pc.hidden = true; main.append(pc); computer(pc, tick)
     const two = el('div', 'two'), a = el('section', 'box'), r = el('h2', 'robot')
-    r.append(icon(I.robot), T.s_ai); a.append(r, el('p', '', d.ai ? T.ai_card : T.ai_card_off), at('button', 'btn quiet', d.calls ? T.ai_card_log : T.ai_card_do, () => d.calls ? send('panel') : send('settings')))
+    r.append(icon(I.robot), T.s_ai); a.append(r, el('p', '', d.ai ? T.ai_card : T.ai_card_off), at('button', 'btn quiet', d.calls ? T.ai_card_log : T.ai_card_do, () => tell(d.calls ? 'panel' : 'settings')))
     if (d.again.length) { const l = el('section', 'box'); l.append(el('h2', '', T.again)); for (const p of d.again) { const x = el('div', 'row'), k = el('a'); k.href = p.url; k.onclick = e => { e.preventDefault(); open(p)(e) }; k.append(el('b', '', p.title || short(p.url)), el('i', '', short(p.url))); x.append(pic(p.url), k); l.append(x) } two.append(l) }
     two.append(a); main.append(two)
   },

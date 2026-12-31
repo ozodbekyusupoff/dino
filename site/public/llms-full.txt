@@ -119,8 +119,8 @@ The AI sees your open tabs and can act on sites where you are signed in, so conn
 
 ## Privacy
 
-- What stays with you: History, bookmarks, downloads and settings are files on your computer. You can clear them in Settings. Private tabs are not written down at all.
-- What Dino asks for itself: Once a day it reads one small file with the newest version number from this site. The request carries nothing about you beyond what any web request does, your network address. It can be switched off.
+- What stays with you: History, bookmarks, downloads and settings are files on your computer. You can clear them in Settings. Private tabs leave no history and no download list, and are not opened again.
+- What Dino asks for itself: Once a day it reads a small file with the newest version number from this site. The request carries nothing about you beyond what any web request does, your network address. It can be switched off. The start page and the tabs show site icons, which are loaded from the sites you have visited.
 - What sites see: The same as in any browser. Requests to 153 known ad and tracking networks are stopped.
 - What a connected AI sees: Your open tabs, including sites where you are signed in. The program you connected may send that to its own servers under its own rules. Typed text is never shown in the AI panel.
 - This website: It sets no cookies and has no counters. Files are downloaded from GitHub.

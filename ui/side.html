@@ -24,7 +24,7 @@ const box = el('div', 'tabs list'), inn = el('div'); inn.id = 'in'
 if (isAi) {
   document.body.className = 'ai'
   const h = el('header'), t = el('h1'), x = el('button', 'b'), wipe = el('button', 'b'), n = el('div'), d = el('div'), act = el('div'), stop = el('button')
-  x.append(icon(I.x)); x.onclick = () => send('panel'); wipe.append(icon('M4 5.500h10M7 5.500V3.500h4v2M5.500 5.500l.7 9h5.600l.7-9')); wipe.onclick = () => { send('forgetlog'); aiBox.textContent = ''; aiRows.clear(); n.hidden = false }
+  x.append(icon(I.x)); x.onclick = () => send('panel'); wipe.append(icon('M4 5.500h10M7 5.500V3.500h4v2M5.500 5.500l.7 9h5.600l.7-9')); wipe.onclick = () => { send('forgetlog'); aiWipe() }
   h.append(t, wipe, x); n.id = 'none'; n.append(d, el('span')); alive(d); act.id = 'act'; act.append(stop); stop.onclick = () => send('pause')
   inn.append(n, aiBox); document.body.append(h, inn, act)
   window.state = s => { T = TEXT[s.lang]; look = [s.theme, s.color]; paint(...look); t.textContent = T.panel_title; n.lastChild.textContent = T.panel_empty; wipe.title = T.panel_wipe; wipe.setAttribute('aria-label', T.panel_wipe); x.setAttribute('aria-label', T.close_panel); act.className = s.paused ? 'off' : ''; stop.textContent = ''; stop.append(icon(s.paused ? I.play : I.pause), s.paused ? T.ai_resume : T.ai_stop) }

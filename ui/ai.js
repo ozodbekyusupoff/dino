@@ -1,6 +1,7 @@
 // The list of what an AI does. One line per call; a line gets its time when the call ends.
 'use strict'
 const aiBox = el('ol', 'log'), aiRows = new Map()
+const aiWipe = () => { aiBox.textContent = ''; aiRows.clear(); if ($('none')) $('none').hidden = false }
 aiBox.setAttribute('aria-live', 'polite')
 function ai(list) {
   for (const c of list) {
