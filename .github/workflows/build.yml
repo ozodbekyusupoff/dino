@@ -72,6 +72,21 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "linux-${{ matrix.arch }}", path: "dist/*\nscreen.png" }
+  # The other package formats, on clean systems with newer libraries.
+  packages:
+    needs: linux
+    strategy: { fail-fast: false, matrix: { include: [{ image: "fedora:latest", os: ubuntu-24.04, arch: amd64 }, { image: "fedora:latest", os: ubuntu-24.04-arm, arch: arm64 }, { image: "archlinux:latest", os: ubuntu-24.04, arch: amd64 }] } }
+    runs-on: ${{ matrix.os }}
+    container: { image: "${{ matrix.image }}", options: --privileged }
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - run: if command -v dnf; then dnf -qy install python3 xorg-x11-server-Xvfb dbus-daemon procps-ng git > /dev/null; else pacman -Syu --noconfirm python xorg-server-xvfb dbus procps-ng git ttf-dejavu > /dev/null; fi
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: "linux-${{ matrix.arch }}", path: got }
+      - run: if command -v dnf; then dnf -y install ./got/dist/*.rpm; else pacman -U --noconfirm ./got/dist/*.zst; fi
+      - run: useradd -m tester; chown -R tester .; su tester -c "xvfb-run -a dbus-run-session python3 tests/live.py /usr/bin/dino"
   mac:
     runs-on: macos-15
     timeout-minutes: 30

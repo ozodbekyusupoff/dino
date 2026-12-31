@@ -1,3 +1,3 @@
-{ "ver": "0.1.0", "exe": "1.6", "mac": "Apple M3 Pro", "pw": "1.67", "date": "2026-12-31",
+{ "ver": "0.1.1", "exe": "1.6", "mac": "Apple M3 Pro", "pw": "1.67", "date": "2026-12-31",
   "speed": [[4.7, 48.1, 43, 1366], [14.1, 57.5, 41, 100], [2.3, 73.5, 28, 257111]], "start": 0.26, "own": 32,
   "files": { "Dino-Setup.exe": 0.7, "Dino.dmg": 2, "Dino.apk": 3.7, "Dino-amd64.deb": 0.8, "Dino-arm64.deb": 0.8, "Dino-amd64.rpm": 0.8, "Dino-arm64.rpm": 0.8, "Dino-amd64.pkg.tar.zst": 0.8, "Dino-arm64.pkg.tar.zst": 0.8 } }

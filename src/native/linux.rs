@@ -1,5 +1,5 @@
 use dino::Msg;
-use gtk::{gdk, gio, glib, prelude::*};
+use gtk::{gio, glib, prelude::*};
 use muda::ContextMenu;
 use std::{collections::HashMap, path::Path};
 use tao::{event_loop::EventLoopProxy, platform::unix::WindowExtUnix, window::{Icon, Window}};
@@ -98,9 +98,10 @@ pub fn tab(v: &WebView, id: u32, proxy: Proxy, _: Option<&WebView>) {
 pub fn forget(_: &WebView) {}
 pub fn shot(v: &WebView, done: Shot) {
     let w = v.webview();
-    let (x, y) = (w.allocated_width(), w.allocated_height());
+    // Cairo writes the PNG itself: newer systems start a sandboxed helper for every picture gdk-pixbuf saves, and that can fail.
     w.snapshot(SnapshotRegion::Visible, SnapshotOptions::NONE, gio::Cancellable::NONE, move |r| {
-        done(r.map_err(|e| e.to_string()).and_then(|s| gdk::pixbuf_get_from_surface(&s, 0, 0, x, y).ok_or("no picture".to_string())).and_then(|p| p.save_to_bufferv("jpeg", &[("quality", "80")]).map_err(|e| e.to_string())).map(|b| (b.to_vec(), "image/jpeg")))
+        let mut b = vec![];
+        done(r.map_err(|e| e.to_string()).and_then(|s| cairo::ImageSurface::try_from(s).map_err(|_| "no picture".to_string())).and_then(|s| s.write_to_png(&mut b).map_err(|e| e.to_string())).map(|_| (b, "image/png")))
     });
 }
 pub fn system(what: &str, reveal: bool) {
