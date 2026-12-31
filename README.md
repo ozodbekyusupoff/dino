@@ -2,7 +2,7 @@
 
 A small web browser in Rust that an AI can drive. The program is about 1.6 MB because pages are drawn by the web engine the system already has. An MCP server is built in.
 
-**[Site and downloads](https://dino-browser.web.app)** · [Latest release](https://github.com/ozodbekyusupoff/dino/releases/latest)
+**[Site and downloads](https://dinobrowser.web.app)** · [Latest release](https://github.com/ozodbekyusupoff/dino/releases/latest)
 
 | System | File | Engine |
 |---|---|---|

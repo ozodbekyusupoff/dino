@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "dino-browser",
+    "site": "dinobrowser",
     "public": "public",
     "predeploy": "node build.mjs",
     "ignore": ["**/.*"],

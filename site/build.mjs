@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import langs from './text.mjs'
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const n = JSON.parse(read('numbers.json'))
-const site = 'https://dino-browser.web.app', repo = 'https://github.com/ozodbekyusupoff/dino', file = (f) => `${repo}/releases/latest/download/${f}`
+const site = 'https://dinobrowser.web.app', repo = 'https://github.com/ozodbekyusupoff/dino', file = (f) => `${repo}/releases/latest/download/${f}`
 const me = 'https://ozodbeksobirjonovich.uz', by = { '@id': `${me}/#person` }
 const out = (p, s) => { const f = new URL('public/' + p, import.meta.url); mkdirSync(new URL('.', f), { recursive: true }); writeFileSync(f, s) }
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
