@@ -51,7 +51,7 @@ const page = (t) => {
 
 <section id="connect"><div class="w"><h2>${t.conH}</h2><p class="lead">${t.conP}</p><div class="cmd"><code>claude mcp add --scope user dino -- dino mcp</code><button data-ok="${t.copied}">${t.copy}</button></div><p>${t.conOther} ${t.conPhone}</p><p>${t.safe}</p></div></section>
 
-<section id="browser"><div class="w"><h2>${t.dayH}</h2><div class="day"><ul>${t.day.map((x) => `<li>${x}</li>`).join('')}</ul><figure><img src="/windows.webp" width="1024" height="720" alt="${t.shots[0]}" loading="lazy"><figcaption>${t.shots[0]}</figcaption></figure><figure class="phone"><img src="/android.webp" width="480" height="1040" alt="${t.shots[1]}" loading="lazy"><figcaption>${t.shots[1]}</figcaption></figure></div></div></section>
+<section id="browser"><div class="w"><h2>${t.dayH}</h2><div class="day"><ul>${t.day.map((x) => `<li>${x}</li>`).join('')}</ul><figure><img src="/windows.webp" width="1016" height="720" alt="${t.shots[0]}" loading="lazy"><figcaption>${t.shots[0]}</figcaption></figure><figure class="phone"><img src="/android.webp" width="480" height="1040" alt="${t.shots[1]}" loading="lazy"><figcaption>${t.shots[1]}</figcaption></figure></div></div></section>
 
 <section id="download" class="green"><div class="w"><h2>${f(t.getH)}</h2><div class="files">
 <div><h3>Windows</h3>${get('Dino-Setup.exe', 'Dino-Setup.exe')}<p>${t.notes.win}</p></div>
