@@ -32,7 +32,8 @@ public class Main extends Activity {
     static final String HOME = "http://dino.localhost/";
     final Handler ui = new Handler(Looper.getMainLooper());
     final Map<Integer, WebView> tabs = new HashMap<>();
-    final Map<String, Long> files = new HashMap<>();
+    final Map<String, Long> files = new java.util.concurrent.ConcurrentHashMap<>();
+    final Map<String, Uri> saved = new java.util.concurrent.ConcurrentHashMap<>();
     final Map<String, Message> popups = new HashMap<>();
     FrameLayout root, stage;
     View corner; // The menu hangs here, whatever height the bar has.
@@ -94,7 +95,7 @@ public class Main extends Activity {
         final int tab; volatile String url = "";
         Ipc(int tab) { this.tab = tab; }
         // Every frame can reach this, so the address is the page's own, never a frame's word.
-        @JavascriptInterface public void postMessage(String s) { if (tab == 0) post("bar", 0, s, ""); else post("page", tab, s, url); }
+        @JavascriptInterface public void postMessage(String s) { if (tab == 0) post("bar", 0, s, ""); else if (!made(tab, url, s)) post("page", tab, s, url); }
     }
     WebView make(int tab) {
         WebView v = new WebView(this);
@@ -107,26 +108,63 @@ public class Main extends Activity {
         Ipc ipc = new Ipc(tab);
         // The newer channel says which frame speaks; the old one only knows the page.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) WebViewCompat.addWebMessageListener(v, "ipc", Collections.singleton("*"), (w, m, origin, top, reply) -> {
-            if (tab == 0) post("bar", 0, m.getData(), ""); else post("page", tab, m.getData(), top ? origin + "/" : "");
+            if (tab == 0) post("bar", 0, m.getData(), ""); else if (!made(tab, origin.toString(), m.getData())) post("page", tab, m.getData(), top ? origin + "/" : "");
         });
         else v.addJavascriptInterface(ipc, "ipc");
         v.setWebViewClient(new Client(tab, ipc));
         v.setWebChromeClient(new Chrome(tab));
         if (tab == 0) { v.setBackgroundColor(0); s.setSupportMultipleWindows(false); s.setBuiltInZoomControls(false); return v; }
         v.setDownloadListener((url, ua, disposition, mime, size) -> {
-            String name = URLUtil.guessFileName(url, disposition, mime);
-            File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), to = new File(dir, name);
-            for (int i = 1; to.exists() || files.containsKey(to.getPath()); i++) { int d = name.lastIndexOf('.'); to = new File(dir, d > 0 ? name.substring(0, d) + " (" + i + ")" + name.substring(d) : name + " (" + i + ")"); }
+            if (url.startsWith("blob:") || url.startsWith("data:")) { // Only the page can read it: ui/save.js takes over from a link.
+                v.evaluateJavascript("(a=>{a.href=" + org.json.JSONObject.quote(url) + ";a.download='';a.click()})(document.createElement('a'))", null); return;
+            }
+            File to = free(URLUtil.guessFileName(url, disposition, mime));
             post("download", tab, url, to.getPath());
-            try {
+            storage(() -> { try {
                 DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url)).setMimeType(mime).addRequestHeader("User-Agent", ua)
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, to.getName());
                 String c = CookieManager.getInstance().getCookie(url);
                 if (c != null) r.addRequestHeader("Cookie", c);
                 files.put(to.getPath(), getSystemService(DownloadManager.class).enqueue(r));
-            } catch (Exception e) { post("downloaded", 0, url, to.getPath()); } // blob: and data: files are not supported yet
+            } catch (Exception e) { post("downloaded", 0, url, to.getPath()); } }, () -> post("downloaded", 0, url, to.getPath()));
         });
         return v;
+    }
+    File free(String name) {
+        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), to = new File(dir, name);
+        for (int i = 1; to.exists() || files.containsKey(to.getPath()) || saved.containsKey(to.getPath()); i++) { int d = name.lastIndexOf('.'); to = new File(dir, d > 0 ? name.substring(0, d) + " (" + i + ")" + name.substring(d) : name + " (" + i + ")"); }
+        return to;
+    }
+    /** Android 9 and older ask before anything is written to Downloads. */
+    void storage(Runnable yes, Runnable no) {
+        if (Build.VERSION.SDK_INT > 28 || checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) { yes.run(); return; }
+        int code = 100 + asks.size(); asks.put(code, new Runnable[]{yes, no}); requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, code);
+    }
+    /** A file the page made itself, sent by ui/save.js: "file", name, type, data address. */
+    boolean made(int tab, String from, String s) {
+        if (s == null || !s.startsWith("file\n")) return false;
+        String[] p = s.split("\n", 4);
+        int comma = p.length < 4 ? -1 : p[3].indexOf(',');
+        String mime = p.length < 4 || p[2].isEmpty() ? "application/octet-stream" : p[2].split(";")[0], name = p[1].replaceAll("[/\\\\:*?\"<>|\\p{Cntrl}]", "_").replaceFirst("^\\.+", "");
+        runOnUiThread(() -> {
+            File to = free(name.isEmpty() ? URLUtil.guessFileName("download", null, mime) : name.length() > 120 ? name.substring(name.length() - 120) : name);
+            Runnable bad = () -> post("downloaded", 0, "", to.getPath());
+            post("download", tab, from, to.getPath());
+            storage(() -> new Thread(() -> { try {
+                byte[] b = comma < 0 ? new byte[0] : android.util.Base64.decode(p[3].substring(comma + 1), 0);
+                if (Build.VERSION.SDK_INT > 28) {
+                    ContentValues c = new ContentValues(); c.put("_display_name", to.getName()); c.put("mime_type", mime);
+                    Uri u = getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, c);
+                    try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(b); }
+                    saved.put(to.getPath(), u);
+                } else {
+                    try (OutputStream o = new FileOutputStream(to)) { o.write(b); }
+                    files.put(to.getPath(), getSystemService(DownloadManager.class).addCompletedDownload(to.getName(), to.getName(), true, mime, to.getPath(), b.length, true));
+                }
+                runOnUiThread(() -> post("downloaded", 1, "", to.getPath()));
+            } catch (Exception e) { runOnUiThread(bad); } }).start(), bad);
+        });
+        return true;
     }
     final BroadcastReceiver downloaded = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
@@ -141,7 +179,7 @@ public class Main extends Activity {
     };
 
     class Client extends WebViewClient {
-        final int tab; final Ipc ipc; String agent;
+        final int tab; final Ipc ipc; String agent, want;
         String[] bad; // Told only after the web view has drawn its own error page, or that one would cover ours.
         Client(int tab, Ipc ipc) { this.tab = tab; this.ipc = ipc; }
         @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -159,7 +197,8 @@ public class Main extends Activity {
             if (r.isForMainFrame()) post("outside", tab, r.getUrl().toString(), "");
             return true;
         }
-        @Override public void onPageStarted(WebView v, String url, Bitmap i) { ipc.url = url; if (tab == 0) return; if (agent != null) v.evaluateJavascript(agent, null); post("started", tab, url, ""); }
+        // The error page of the load before is not the start of the one now wanted.
+        @Override public void onPageStarted(WebView v, String url, Bitmap i) { ipc.url = url; if (url.equals(want) || !url.startsWith("http://dino.localhost/")) want = null; if (tab == 0) return; if (agent != null) v.evaluateJavascript(agent, null); post("started", tab, url, ""); }
         @Override public void onPageFinished(WebView v, String url) { if (tab == 0) return; if (bad != null) { post("failed", tab, bad[0], bad[1]); bad = null; } else post("finished", tab, "", ""); }
         @Override public void doUpdateVisitedHistory(WebView v, String url, boolean again) { ipc.url = url; }
         @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (tab != 0 && r.isForMainFrame()) bad = new String[]{r.getUrl().toString(), e.getDescription().toString()}; }
@@ -257,7 +296,13 @@ public class Main extends Activity {
             if (f || a) e.getValue().onResume(); else e.getValue().onPause();
         }
     }
-    void load(int tab, String url) { WebView v = tabs.get(tab); if (v != null) v.loadUrl(url); }
+    void load(int tab, String url) {
+        WebView v = tabs.get(tab); if (v == null) return;
+        v.loadUrl(url);
+        // While a failed page is still settling, the web view can drop the next load without a word: ask again until it starts.
+        Client c = (Client) v.getWebViewClient(); c.want = url;
+        for (int ms : new int[]{60, 250, 1000}) v.postDelayed(() -> { if (url.equals(c.want) && tabs.get(tab) == v) v.loadUrl(url); }, ms);
+    }
     void nav(int tab, String n) { WebView v = tabs.get(tab); if (v == null) return; switch (n) { case "back": v.goBack(); break; case "forward": v.goForward(); break; case "reload": v.reload(); break; default: v.stopLoading(); } }
     int can(int tab) { WebView v = tabs.get(tab); return v == null ? 0 : (v.canGoBack() ? 1 : 0) | (v.canGoForward() ? 2 : 0); }
     String url(int tab) { WebView v = tabs.get(tab); return v == null ? null : v.getUrl(); }
@@ -294,7 +339,7 @@ public class Main extends Activity {
             Intent i;
             if (what.startsWith("/")) {
                 Long id = files.get(what);
-                Uri u = id == null ? null : getSystemService(DownloadManager.class).getUriForDownloadedFile(id);
+                Uri u = id == null ? saved.get(what) : getSystemService(DownloadManager.class).getUriForDownloadedFile(id);
                 i = reveal == 1 || u == null ? new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS) : new Intent(Intent.ACTION_VIEW).setDataAndType(u, getContentResolver().getType(u)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } else {
                 // A site may only open what an app offers to browsers.

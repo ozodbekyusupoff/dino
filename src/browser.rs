@@ -62,13 +62,13 @@ pub enum Ev { Done(Value), Fail(String), Start(usize), Value(usize, Value), Step
 
 pub struct Tab {
     pub id: u32, pub url: String, pub title: String, icon: String, loading: bool, private: bool, asleep: bool, playing_dead: bool,
-    used: Instant, agent_at: Option<Instant>, zoom: f64, nonce: String, name: String, why: String,
+    used: Instant, agent_at: Option<Instant>, zoom: f64, nonce: String, name: String, why: String, left: String,
 }
 impl Tab { fn robot(&self, secs: u64) -> bool { self.agent_at.is_some_and(|t| t.elapsed() < Duration::from_secs(secs)) } }
 
 pub struct Browser<S: Shell> {
     pub shell: S, pub tabs: Vec<Tab>, pub front: u32, pub data: Data,
-    closed: Vec<String>, next: u32, calls: HashMap<u64, (u32, Sender<Ev>)>, navs: Vec<(u32, Sender<Ev>)>,
+    closed: Vec<String>, next: u32, calls: HashMap<u64, (u32, Sender<Ev>)>, navs: Vec<(u32, Sender<Ev>, bool)>,
     paused: bool, rec: Option<(u32, Vec<Value>)>, lang: String, outside: Option<String>, changed: bool, os: &'static str, finding: String, ready: bool,
 }
 
@@ -84,6 +84,8 @@ fn text(lang: &str, key: &str) -> String {
     let t = T.get_or_init(|| serde_json::from_str(TEXT.trim().trim_start_matches("const TEXT =").trim_end_matches(';')).unwrap_or_default());
     t[lang][key].as_str().or(t["en"][key].as_str()).unwrap_or(key).into()
 }
+
+fn is_site(url: &str) -> bool { !is_internal(url) && url != "about:blank" }
 
 impl<S: Shell> Browser<S> {
     pub fn new(shell: S, data: Data, os: &'static str) -> Self {
@@ -107,7 +109,7 @@ impl<S: Shell> Browser<S> {
         let id = self.next;
         self.next += 1;
         let at = self.tabs.iter().position(|t| t.id == self.front).map_or(self.tabs.len(), |i| if asleep { self.tabs.len() } else { i + 1 });
-        self.tabs.insert(at, Tab { id, title: String::new(), icon: String::new(), loading: false, private, asleep: true, playing_dead: false, used: Instant::now(), agent_at: None, zoom: 1.0, nonce: random(), name: format!("_{}", &random()[..12]), why: String::new(), url });
+        self.tabs.insert(at, Tab { id, title: String::new(), icon: String::new(), loading: false, private, asleep: true, playing_dead: false, used: Instant::now(), agent_at: None, zoom: 1.0, nonce: random(), name: format!("_{}", &random()[..12]), why: String::new(), left: String::new(), url });
         if !asleep { self.wake(id) }
         self.changed = true;
         id
@@ -158,12 +160,14 @@ impl<S: Shell> Browser<S> {
     /// Tells everyone waiting on a tab that nothing will come.
     fn gone(&mut self, id: u32, why: &str) {
         self.calls.retain(|_, (t, tx)| *t != id || { let _ = tx.send(Ev::Fail(why.into())); false });
-        self.navs.retain(|(t, tx)| *t != id || { let _ = tx.send(Ev::Fail(why.into())); false });
+        self.navs.retain(|(t, tx, _)| *t != id || { let _ = tx.send(Ev::Fail(why.into())); false });
     }
     fn load(&mut self, id: u32, url: String) {
-        self.wake(id);
-        if let Some(t) = self.tab(id) { t.loading = true; t.playing_dead = false; t.url = url.clone(); t.icon.clear() }
-        self.shell.load(id, &url);
+        let Some(t) = self.tab(id) else { return };
+        let asleep = t.asleep;
+        t.left = std::mem::replace(&mut t.url, url.clone());
+        t.loading = true; t.playing_dead = false; t.icon.clear();
+        if asleep { self.wake(id) } else { self.shell.load(id, &url) } // A sleeping tab wakes at the new address, not at the old one first.
         self.changed = true;
     }
     fn call(&self, t: &Tab, id: u64, op: &Value) { self.shell.js(t.id, &format!("window.{0}&&{0}({1:?},{id},{op})", t.name, t.nonce)) }
@@ -228,11 +232,13 @@ impl<S: Shell> Browser<S> {
             }
             Msg::Failed(id, url, why) => {
                 let Some(t) = self.tab(id) else { return };
+                if t.loading && url == t.left && url != t.url { return } // News of the page before, after another was asked for.
                 if !url.is_empty() { t.url = url }
                 t.why = format!("cannot open {}: {why}", t.url);
                 t.playing_dead = true;
                 t.title = shown(&t.url);
                 let page = internal(&format!("error?u={}&why={}", encode(&t.url), encode(&why)));
+                if self.shell.url(id).is_none() { let why = self.tab(id).unwrap().why.clone(); return self.gone(id, &why) } // The web view itself did not start.
                 self.shell.load(id, &page);
                 self.changed = true;
             }
@@ -374,7 +380,9 @@ impl<S: Shell> Browser<S> {
                 let u = v["u"].as_str().unwrap_or("");
                 let why = self.tabs.iter().find(|t| t.id == id).map_or(String::new(), |t| t.why.clone());
                 let answer = |tx: &Sender<Ev>| { let _ = tx.send(if u.starts_with(&internal("error?")) { Ev::Fail(why.clone()) } else { Ev::Done(Value::Null) }); };
-                if !u.starts_with("chrome-error:") { self.navs.retain(|(t, tx)| *t != id || { answer(tx); false }) }
+                // An empty tab may still be starting when a site is asked for: its late greeting is not the site's.
+                let empty = u == "about:blank" || is_internal(u) && !u.starts_with(&internal(&format!("error?u={}&", encode(&self.tabs.iter().find(|t| t.id == id).map_or(String::new(), |t| t.url.clone())))));
+                if !u.starts_with("chrome-error:") { self.navs.retain(|(t, tx, site)| *t != id || *site && empty || { answer(tx); false }) }
                 if self.rec.as_ref().is_some_and(|r| r.0 == id) { let t = self.tabs.iter().find(|t| t.id == id).unwrap(); self.call(t, 0, &json!({ "op": "rec", "on": true })) }
             }
             // The page only hints; the address itself comes from the web view.
@@ -445,9 +453,10 @@ impl<S: Shell> Browser<S> {
             Ask::Tabs => ok(json!(self.tabs.iter().map(|t| json!({ "tab": t.id, "title": t.title, "url": shown(&t.url), "front": t.id == self.front, "asleep": t.asleep, "private": t.private })).collect::<Vec<_>>())),
             Ask::New(u, private) => {
                 let url = if u.is_empty() { internal("newtab") } else { match store::resolve(&u, &self.data.settings.search) { Some(u) => u, None => return no("bad address".into()) } };
+                let site = is_site(&url);
                 let id = self.add(url, private, false);
                 self.tab(id).unwrap().agent_at = Some(Instant::now());
-                self.navs.push((id, tx.clone()));
+                self.navs.push((id, tx.clone(), site));
                 let _ = tx.send(Ev::Value(id as usize, Value::Null));
                 self.place();
             }
@@ -459,14 +468,14 @@ impl<S: Shell> Browser<S> {
                 // Only the part after # differs: no new document will come.
                 let same = self.tabs.iter().any(|t| t.id == id && url.contains('#') && !t.asleep && t.url.split('#').next() == url.split('#').next());
                 self.tab(id).unwrap().agent_at = Some(Instant::now());
-                if same { ok(Value::Null) } else { self.navs.push((id, tx)) }
+                if same { ok(Value::Null) } else { self.navs.push((id, tx, is_site(&url))) }
                 self.load(id, url);
                 self.place();
             }
             Ask::Nav(id, n) => if have(self, id) {
                 let (b, f) = self.shell.can(id);
                 if n == Nav::Back && !b || n == Nav::Forward && !f { return no("there is no page that way".into()) }
-                self.navs.push((id, tx));
+                self.navs.push((id, tx, false));
                 self.shell.nav(id, n)
             } else { no(format!("there is no tab {id}")) },
             Ask::Run(id, call, op) => {

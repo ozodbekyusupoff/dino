@@ -7,6 +7,9 @@
   // Pages may replace any of these later, so keep our own.
   const apply = Reflect.apply, S = JSON.stringify, top = W === W.top
   const later = W.setTimeout.bind(W), clear = W.clearTimeout.bind(W), now = () => performance.now()
+  // A task without the 4 ms floor browsers put under repeated setTimeout(0).
+  const pipe = new MessageChannel(), turns = []; pipe.port1.onmessage = () => turns.shift()?.()
+  const turn = () => new Promise(r => { turns.push(r); pipe.port2.postMessage(0) })
   const door = (W.webkit && W.webkit.messageHandlers && W.webkit.messageHandlers.ipc) || (W.chrome && W.chrome.webview) || W.ipc
   const knock = door && door.postMessage
   // N is joined by hand: JSON.stringify would hand it to a page's toJSON.
@@ -377,7 +380,7 @@
       input(el, String(v)); done(el)
       return el.value === String(v) || el.type === 'password' ? '' : `the field changed it to "${clip(el.value, 60)}"`
     },
-    async type(el, v) { el.focus(); for (const c of String(v)) { pressKey(D.activeElement || el, c === '\n' ? 'Enter' : c === ' ' ? 'Space' : c); await sleep(0) } return '' },
+    async type(el, v) { el.focus(); for (const c of String(v)) { pressKey(D.activeElement || el, c === '\n' ? 'Enter' : c === ' ' ? 'Space' : c); await turn() } return '' },
     press(el, v) { el.focus(); sent = false; pressKey(el, v); if (sent) leaving = true; return '' },
     scroll(el) { el.scrollIntoView({ block: 'center', behavior: 'instant' }); return '' },
     upload(el, files) {
@@ -512,7 +515,7 @@
             try { v = await step(o.steps[i], o.ms) } catch (e) { return { failed: i, why: e.message, asked, see: await look({ diff: true, max: 3000 }) } }
             if (v !== undefined && v !== '') post({ t: 'p', id, k: i, v })
             await null
-            if (!leaving) await sleep(0) // Lets a script's own redirect show itself.
+            if (!leaving) await ('fill' in o.steps[i] ? turn() : sleep(0)) // Lets a script's own redirect show itself.
             // The page is on its way out: the next document takes the rest of the steps.
             if (leaving) { await Promise.race([sleep(15000), new Promise(r => { stay = r })]); leaving = false }
             post({ t: 'd', id, k: i })

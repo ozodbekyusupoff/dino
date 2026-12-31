@@ -12,7 +12,7 @@ PAGES = {
 <button id=late disabled>Later</button><button onclick="document.getElementById('d').textContent=confirm('Delete all?')?'deleted':'kept'">Delete</button><div id=d></div>
 <div id=spa onclick="history.pushState({},'','/spa');document.title='Spa'">Open inner</div>
 <button id=x onclick="this.replaceWith(Object.assign(document.createElement('button'),{textContent:'Count',onclick(){log.textContent='second'}}));log.textContent='first'">Count</button><output id=log></output>
-<my-box></my-box><iframe src="http://localhost:%d/frame" width=300 height=120></iframe><a href=/file.bin>Get file</a><a href=/thanks target=_blank>New window</a>
+<my-box></my-box><iframe src="http://localhost:%d/frame" width=300 height=120></iframe><a href=/file.bin>Get file</a><button onclick="const a=document.createElement('a');a.href=window.URL.createObjectURL(new Blob(['made here']));a.download='dino-live-test-made.bin';a.click();window.URL.revokeObjectURL(a.href)">Make file</button><a href=/thanks target=_blank>New window</a>
 <script>class B extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'closed'});r.innerHTML='<button>Hidden deep</button><i></i>';r.querySelector('button').addEventListener('click',()=>r.querySelector('i').textContent='found it')}}customElements.define('my-box',B)
 setTimeout(()=>{late.disabled=false;late.onclick=()=>{late.textContent='Ready';fetch('/data.json').then(r=>r.json()).then(j=>console.log('got',j.n))}},300)
 try{Object.prototype.toJSON=undefined}catch(e){}</script>""",
@@ -35,6 +35,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if path == "/": body = body % B.server_address[1]
         self.send_response(200 if body else 404)
         self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body.encode())))
         if path == "/file.bin": self.send_header("Content-Disposition", 'attachment; filename="dino-live-test.bin"')
         self.end_headers()
         self.wfile.write(body.encode())
@@ -105,7 +106,16 @@ def test(d):
     has(d("do", tab=int(t), steps=[{"fill": {"Field 0": "bg"}}, {"click": "Send"}]), "f0=bg"); d("tabs", close=int(t))
     has(d("go", fail=True, url="http://127.0.0.1:1/"), "cannot open")
     step("background tabs, single-page addresses, dead addresses")
-    d("go", url=URL); d("do", steps=[{"click": "Get file"}]); time.sleep(1)
+    d("go", url=URL); d("do", steps=[{"click": "Get file"}]); time.sleep(1); d("do", steps=[{"click": "Make file"}])
+    # The end of a download is told by the system, so look for the files themselves.
+    want, got = {"dino-live-test.bin": 1000, "dino-live-test-made.bin": 9}, {}
+    for _ in range(40):
+        time.sleep(.25)
+        if PHONE: got = {x.split()[-1]: int(x.split()[4]) for x in subprocess.run(["adb", "shell", "ls -l /sdcard/Download"], capture_output=True, text=True).stdout.splitlines() if "dino-live" in x}
+        else: got = {os.path.basename(f): os.path.getsize(f) for f in glob.glob(os.path.expanduser("~/Downloads/dino-live-test*.bin"))}
+        if got == want: break
+    assert got == want, got
+    if PHONE: subprocess.run(["adb", "shell", "rm /sdcard/Download/dino-live-test*.bin"])
     pic = d("shot"); assert len(pic) > 3000 and pic[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0"), pic[:8]
     open(os.path.join(tempfile.gettempdir(), "dino-shot.jpg"), "wb").write(pic)
     for f in glob.glob(os.path.expanduser("~/Downloads/dino-live-test*.bin")): os.remove(f)
@@ -132,5 +142,5 @@ if __name__ == "__main__":
         d.p.stdin.close()
         if PHONE: pass
         elif os.name == "nt": subprocess.run(["taskkill", "/F", "/IM", "dino.exe"], capture_output=True)
-        else: subprocess.run(["pkill", "-f", os.path.abspath(sys.argv[1]) + "$"])
+        else: subprocess.run(["pkill", "-f", "^" + os.path.abspath(sys.argv[1]) + "$"])
         shutil.rmtree(home, ignore_errors=True)

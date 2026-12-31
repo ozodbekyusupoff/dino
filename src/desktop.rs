@@ -61,6 +61,7 @@ impl Desk {
         let post = self.post();
         let b = WebViewBuilder::new_with_web_context(&mut self.ctx).with_custom_protocol("dino".into(), |_, r| serve(r.uri().path())).with_url("dino://localhost/bar")
             .with_initialization_script(format!("window.KEYS={KEYS}")).with_accept_first_mouse(true)
+            .with_autoplay(false) // The same as in the tabs: WebView2 refuses a second view with other options.
             .with_navigation_handler(|u| u.starts_with(dino::HOME) || u.starts_with("dino://"))
             .with_ipc_handler(move |r| post(Msg::Bar(r.into_body())));
         let b = native::common(b, &self.dir);
@@ -83,8 +84,11 @@ impl Shell for Desk {
         let _ = (w, h);
         let folder = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| ".".into());
         let mut alone;
-        let ctx = if private { alone = WebContext::new(None); &mut alone } else { &mut self.ctx };
-        let b = WebViewBuilder::new_with_web_context(ctx).with_custom_protocol("dino".into(), |_, r| serve(r.uri().path())).with_url(url).with_incognito(private)
+        let ctx = if private && !cfg!(windows) { alone = WebContext::new(None); &mut alone } else { &mut self.ctx };
+        let b = WebViewBuilder::new_with_web_context(ctx);
+        // WebKitGTK takes a protocol once per context, and the bar has registered it in the shared one.
+        let b = if cfg!(target_os = "linux") && !private { b } else { b.with_custom_protocol("dino".into(), |_, r| serve(r.uri().path())) };
+        let b = b.with_url(url).with_incognito(private)
             .with_initialization_script_for_main_only(agent, false).with_back_forward_navigation_gestures(true).with_devtools(true).with_clipboard(true).with_autoplay(false).with_visible(false)
             .with_ipc_handler(move |r| { let from = r.uri().to_string(); p1(Msg::Page(tab, r.into_body(), from)) })
             .with_on_page_load_handler(move |e, u| p2(match e { PageLoadEvent::Started => Msg::Started(tab, u), PageLoadEvent::Finished => Msg::Finished(tab) }))

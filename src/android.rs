@@ -38,7 +38,7 @@ fn say(name: &str, n: Option<i32>, texts: &[&str]) {
 
 struct Phone;
 impl Shell for Phone {
-    fn open(&mut self, tab: u32, url: &str, private: bool, agent: &str) { say("open", Some(if private { -(tab as i32) } else { tab as i32 }), &[url, agent]) }
+    fn open(&mut self, tab: u32, url: &str, private: bool, agent: &str) { say("open", Some(if private { -(tab as i32) } else { tab as i32 }), &[url, &format!("{agent}{}", include_str!("../ui/save.js"))]) }
     fn close(&mut self, tab: u32) { say("close", Some(tab as i32), &[]) }
     fn front(&mut self, tab: u32, awake: &[u32]) { say("front", Some(tab as i32), &[&format!(",{},", awake.iter().map(u32::to_string).collect::<Vec<_>>().join(","))]) }
     fn load(&mut self, tab: u32, url: &str) { say("load", Some(tab as i32), &[url]) }
