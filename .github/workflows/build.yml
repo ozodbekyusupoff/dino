@@ -1,0 +1,90 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["site/**", "**.md"]
+  pull_request:
+    paths-ignore: ["site/**", "**.md"]
+  workflow_dispatch:
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never }
+# Every system builds the real program, installs it and drives it over MCP with tests/live.py.
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env: { RUSTFLAGS: -C target-feature=+crt-static }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "win-${{ hashFiles('Cargo.lock') }}" }
+      - run: cargo test --release --locked --lib
+      - run: cargo build --release --locked
+      - name: Installer
+        shell: bash
+        run: |
+          mkdir -p dist
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          M="/c/Program Files (x86)/NSIS/makensis.exe"; [ -f "$M" ] || choco install nsis -y --no-progress
+          "$M" -V2 -DVERSION=$V "-DEXE=$(cygpath -w "$PWD/target/release/dino.exe")" "-DOUT=$(cygpath -w "$PWD/dist/Dino-Setup.exe")" pack/setup.nsi
+          ls -la dist
+      - name: Install it and drive the installed program
+        shell: bash
+        run: |
+          MSYS2_ARG_CONV_EXCL='*' ./dist/Dino-Setup.exe /S
+          D="$LOCALAPPDATA/Programs/Dino/dino.exe"; ls -la "$D"
+          PYTHONIOENCODING=utf-8 python tests/live.py "$D"
+      - name: Picture
+        if: always()
+        shell: powershell
+        run: |
+          $p = Start-Process "$env:LOCALAPPDATA\Programs\Dino\dino.exe" -ArgumentList "https://en.wikipedia.org/wiki/Dinosaur" -PassThru; Start-Sleep 12
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\screen.png")
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows, path: "dist/*\nscreen.png" }
+  linux:
+    strategy: { fail-fast: false, matrix: { include: [{ os: ubuntu-22.04, arch: amd64 }, { os: ubuntu-22.04-arm, arch: arm64 }] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -qy libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev libxdo-dev xvfb dbus-x11 imagemagick > /dev/null
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "${{ matrix.os }}-${{ hashFiles('Cargo.lock') }}" }
+      - run: cargo test --release --locked --lib
+      - run: cargo build --release --locked
+      - name: Packages
+        run: |
+          V=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1); mkdir -p dist; cp target/release/dino dist/
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v2.43.0/nfpm_2.43.0_Linux_$([ ${{ matrix.arch }} = arm64 ] && echo arm64 || echo x86_64).tar.gz" | tar xz -C /tmp nfpm
+          for p in deb rpm archlinux; do VERSION=$V ARCH=${{ matrix.arch }} /tmp/nfpm package -f pack/nfpm.yaml -p $p -t dist/; done
+          cd dist; mv *.deb Dino-${{ matrix.arch }}.deb; mv *.rpm Dino-${{ matrix.arch }}.rpm; mv *.pkg.tar.zst Dino-${{ matrix.arch }}.pkg.tar.zst; rm dino; ls -la
+      - name: Install it and drive the installed program
+        run: |
+          sudo apt-get install -qy ./dist/Dino-${{ matrix.arch }}.deb > /dev/null
+          xvfb-run -a -s "-screen 0 1366x860x24" dbus-run-session python3 tests/live.py /usr/bin/dino
+      - name: Picture
+        if: always()
+        run: xvfb-run -a -s "-screen 0 1366x860x24" dbus-run-session bash -c '(dino https://en.wikipedia.org/wiki/Dinosaur &) ; sleep 12; import -window root screen.png'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "linux-${{ matrix.arch }}", path: "dist/*\nscreen.png" }
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget", key: "mac-${{ hashFiles('Cargo.lock') }}" }
+      - run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - run: cargo test --release --locked --lib
+      - run: scripts/build-mac.sh
+      - name: Open the image and drive the program in it
+        run: |
+          hdiutil attach -quiet -mountpoint /tmp/dino dist/Dino.dmg; cp -R /tmp/dino/Dino.app /tmp/Dino.app
+          python3 tests/live.py /tmp/Dino.app/Contents/MacOS/dino
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: "dist/*" }

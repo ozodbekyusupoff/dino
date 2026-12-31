@@ -1,0 +1,10 @@
+:root{color-scheme:light dark;--back:#dfe7e0;--bar:#f8faf8;--line:#c9d4cb;--ink:#15201a;--soft:#56645b;--field:#e8eee9;--go:#1f7a4d;--on:#fff;--robot:#b4640c;--rec:#c8322b;--hover:#15201a12}
+@media(prefers-color-scheme:dark){:root{--back:#121714;--bar:#1f2622;--line:#36403a;--ink:#e8eeea;--soft:#9dada3;--field:#141a16;--go:#62c893;--on:#0c1a12;--robot:#f0a43a;--rec:#ff6b62;--hover:#e8eeea14}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:var(--bar)}
+button,input,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer;border-radius:8px}
+:focus-visible{outline:2px solid var(--go);outline-offset:1px}
+svg.i{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;display:block}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

@@ -1,0 +1,136 @@
+"""Drives a real Dino over its MCP stdio server: python3 tests/live.py path/to/dino [bench|phone]
+phone: DINO_ADDR and DINO_TOKEN point at a phone whose ports adb forwards."""
+import base64, glob, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.parse
+
+BIG = "".join(f'<div class=card><h3>Item {i}</h3><span class=price>${i}</span><a href="/item?{i}">More {i}</a></div>' for i in range(1500))
+FORM = "".join(f'<label>Field {i}<input name=f{i}></label>' for i in range(20))
+PAGES = {
+    "/": """<title>Shop</title><h1>Little shop</h1><p>Fresh <b>today</b></p>
+<form action=/thanks><label>Email<input name=email type=email></label><label>Password<input type=password name=pw></label>
+<label>City<select name=city><option value=t>Tashkent<option value=s>Samarkand</select></label>
+<label><input type=checkbox name=ok> I agree</label><button>Order now</button></form>
+<button id=late disabled>Later</button><button onclick="document.getElementById('d').textContent=confirm('Delete all?')?'deleted':'kept'">Delete</button><div id=d></div>
+<div id=spa onclick="history.pushState({},'','/spa');document.title='Spa'">Open inner</div>
+<button id=x onclick="this.replaceWith(Object.assign(document.createElement('button'),{textContent:'Count',onclick(){log.textContent='second'}}));log.textContent='first'">Count</button><output id=log></output>
+<my-box></my-box><iframe src="http://localhost:%d/frame" width=300 height=120></iframe><a href=/file.bin>Get file</a><a href=/thanks target=_blank>New window</a>
+<script>class B extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'closed'});r.innerHTML='<button>Hidden deep</button><i></i>';r.querySelector('button').addEventListener('click',()=>r.querySelector('i').textContent='found it')}}customElements.define('my-box',B)
+setTimeout(()=>{late.disabled=false;late.onclick=()=>{late.textContent='Ready';fetch('/data.json').then(r=>r.json()).then(j=>console.log('got',j.n))}},300)
+try{Object.prototype.toJSON=undefined}catch(e){}</script>""",
+    "/frame": "<label>Card<input id=c oninput=\"o.textContent='card '+this.value\"></label><p id=o></p>",
+    "/form": f"<title>Form</title><form action=/thanks>{FORM}<button>Send</button></form>",
+    "/big": f"<title>Big</title>{BIG}<button onclick=\"document.querySelectorAll('.price')[700].textContent='$sold'\">Buy</button>",
+    "/data.json": '{"n":42}',
+}
+
+class H(http.server.BaseHTTPRequestHandler):
+    seen = []
+    def log_message(self, *a): pass
+    def do_GET(self):
+        path, _, q = self.path.partition("?")
+        H.seen.append(self.path)
+        body, kind = PAGES.get(path, ""), "text/html; charset=utf-8"
+        if path == "/thanks": body = f"<title>Thanks</title><h1>Thank you</h1><p id=q>{q.replace('<', '')}</p>"
+        if path.endswith(".json"): kind = "application/json"
+        if path == "/file.bin": body, kind = "x" * 1000, "application/octet-stream"
+        if path == "/": body = body % B.server_address[1]
+        self.send_response(200 if body else 404)
+        self.send_header("Content-Type", kind)
+        if path == "/file.bin": self.send_header("Content-Disposition", 'attachment; filename="dino-live-test.bin"')
+        self.end_headers()
+        self.wfile.write(body.encode())
+
+A, B = (http.server.ThreadingHTTPServer(("127.0.0.1", 0), H) for _ in range(2))
+for s in (A, B): threading.Thread(target=s.serve_forever, daemon=True).start()
+URL = f"http://127.0.0.1:{A.server_address[1]}"
+
+PHONE = "phone" in sys.argv
+
+class Dino:
+    def __init__(self, exe, home):
+        env = {**os.environ, "DINO_HOME": home}
+        if PHONE:
+            for x in (A, B): subprocess.run(["adb", "reverse"] + [f"tcp:{x.server_address[1]}"] * 2, check=True, capture_output=True)
+        else: env.pop("DINO_ADDR", None)
+        self.p = subprocess.Popen([exe, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8")
+        self.n = 0
+        self.raw("initialize", {"protocolVersion": "2025-06-18"})
+    def raw(self, method, params):
+        self.n += 1
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params}) + "\n"); self.p.stdin.flush()
+        return json.loads(self.p.stdout.readline())
+    def __call__(self, name, fail=False, **a):
+        r = self.raw("tools/call", {"name": name, "arguments": a})["result"]
+        c = r["content"][0]
+        out = c.get("text") or base64.b64decode(c["data"])
+        assert bool(r.get("isError")) == fail, f"{name} {a}\n{out}"
+        return out
+
+def has(text, *parts):
+    for p in parts: assert p in text, f"{p!r} is not in:\n{text}"
+
+def test(d):
+    tools = [t["name"] for t in d.raw("tools/list", {})["result"]["tools"]]
+    assert tools == ["go", "see", "do", "flows", "tabs", "inspect", "logs", "shot"], tools
+    s = d("go", url=URL); print(s)
+    has(s, "Little shop", 'button "Order now"', "Fresh today", 'input "Email" email', "{Tashkent|Samarkand}", 'button "Hidden deep"', 'input "Card"', 'checkbox "I agree"')
+    step("reads the page, closed shadow roots and other-origin frames too")
+    s = d("do", steps=[{"click": "Later"}, {"wait": "Ready"}, {"click": "Hidden deep"}, {"fill": {"Card": "4242"}}, {"read": "css=#late"}])
+    has(s, "Ready", "found it", "card 4242")
+    step("waits for a disabled button, works inside shadow roots and frames")
+    has(d("do", steps=[{"click": "Delete"}]), 'confirm "Delete all?" answered false', "kept")
+    has(d("do", steps=[{"dialog": True}, {"click": "Delete"}]), "answered true", "deleted")
+    step("answers dialogs with No unless told otherwise")
+    ref = next(l for l in d("see", find="Count").splitlines() if "Count" in l).split("]")[0].strip("[")
+    has(d("do", steps=[{"click": ref}, {"click": ref}]), "second")
+    step("a ref survives the page drawing the element again")
+    s = d("do", steps=[{"fill": {"Email": "a@b.uz", "Password": "p", "City": "Samarkand", "I agree": True}}, {"click": "Order now"}, {"read": "css=#q"}, {"goto": URL + "/form"}, {"fill": {"Field 3": "three"}}, {"press": "Enter", "on": "Field 3"}, {"read": "css=#q"}])
+    has(s, "email=a%40b.uz", "city=s", "ok=on", "f3=three")
+    step("one call goes across four page loads")
+    d("do", steps=[{"goto": URL + "/form"}, {"fill": {"Field 1": "{{name}}"}}, {"click": "Send"}, {"wait": "Thank you"}], rows=[{"name": f"n{i}"} for i in range(5)], save="send")
+    for i in range(5): assert any(f"f1=n{i}&" in x for x in H.seen)
+    has(d("flows"), '"send"', '"name"'); has(d("flows", fail=True, run="send"), "needs args: name")
+    has(d("flows", run="send", args={"name": "again"}), "again")
+    step("fills a form once per row, saves it and replays it")
+    s = d("do", steps=[{"goto": URL + "/big"}, {"read": "css=.card", "fields": {"name": "h3", "price": ".price", "link": "a@href"}, "max": 2}])
+    has(s, '{"name":"Item 0","price":"$0","link":"%s/item?0"}' % URL)
+    s = d("do", steps=[{"click": "Buy"}]); has(s, "$sold"); assert len(s) < 400, s
+    step("a change on a page with 1500 cards comes back as a few lines")
+    has(d("do", fail=True, steps=[{"click": "Buyy now"}], timeout=300), "step 1 of 1 failed", 'Close matches', 'button "Buy"')
+    d("go", url=URL); d("do", steps=[{"click": "Later"}, {"wait": "Ready"}, {"wait": 200}])
+    has(d("logs"), "got 42", "GET 200", "/data.json"); has(d("logs", body="data.json"), '{"n":42}')
+    s = d("inspect", target="Order now", style={"color": "rgb(1, 2, 3)"}); has(s, '"rgb(1, 2, 3)"', "listeners")
+    step("devtools: console, network bodies, live styles")
+    s = d("do", steps=[{"click": "Open inner"}]); time.sleep(.3); has(d("tabs"), "/spa", "Spa")
+    t = d("go", url=URL + "/form", new=True).split()[1]
+    has(d("do", tab=int(t), steps=[{"fill": {"Field 0": "bg"}}, {"click": "Send"}]), "f0=bg"); d("tabs", close=int(t))
+    has(d("go", fail=True, url="http://127.0.0.1:1/"), "cannot open")
+    step("background tabs, single-page addresses, dead addresses")
+    d("go", url=URL); d("do", steps=[{"click": "Get file"}]); time.sleep(1)
+    pic = d("shot"); assert len(pic) > 3000 and pic[:4] in (b"\x89PNG", b"\xff\xd8\xff\xe0"), pic[:8]
+    open(os.path.join(tempfile.gettempdir(), "dino-shot.jpg"), "wb").write(pic)
+    for f in glob.glob(os.path.expanduser("~/Downloads/dino-live-test*.bin")): os.remove(f)
+    step("download and picture")
+
+def step(s): print("ok  ", s, flush=True)
+
+def bench(d):
+    d("go", url=URL + "/form")
+    steps = [{"fill": {f"Field {i}": f"v{i}"}} for i in range(20)]
+    def ms(f, n=15):
+        t = []
+        for _ in range(n): a = time.perf_counter(); f(); t.append((time.perf_counter() - a) * 1000)
+        return round(sorted(t)[n // 2], 1)
+    print("20 fields, one call        ", ms(lambda: d("do", steps=steps)), "ms")
+    print("20 fields, 20 calls        ", ms(lambda: [d("do", steps=[s]) for s in steps], 5), "ms")
+    d("go", url=URL + "/big"); print("look at 4500 lines again   ", ms(lambda: d("see", changes=True)), "ms")
+
+if __name__ == "__main__":
+    home = tempfile.mkdtemp(prefix="dino-live-")
+    d = Dino(os.path.abspath(sys.argv[1]), home)
+    try: (bench if "bench" in sys.argv else test)(d); print("all good")
+    finally:
+        d.p.stdin.close()
+        if PHONE: pass
+        elif os.name == "nt": subprocess.run(["taskkill", "/F", "/IM", "dino.exe"], capture_output=True)
+        else: subprocess.run(["pkill", "-f", os.path.abspath(sys.argv[1]) + "$"])
+        shutil.rmtree(home, ignore_errors=True)

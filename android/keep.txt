@@ -1,0 +1,4 @@
+-keep class uz.dino.browser.Main { *; }
+-keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
+-keep class org.chromium.support_lib_boundary.** { *; }
+-dontwarn **

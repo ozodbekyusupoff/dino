@@ -1,0 +1,156 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Dino</title>
+<link rel="stylesheet" href="dino.css"><link rel="icon" href="dino.svg">
+<style>
+main{max-width:760px;margin:0 auto;padding:36px 20px 80px}
+h1{font-size:26px;font-weight:650;letter-spacing:-.01em;margin:0 0 20px;text-wrap:balance}
+h2{font-size:15px;font-weight:650;margin:34px 0 10px}
+p{color:var(--soft);max-width:60ch;margin:8px 0}
+input,select{background:var(--field);border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-width:0}
+.btn{background:var(--go);color:var(--on);padding:8px 15px;font-weight:600;flex:none}
+.btn.quiet{background:none;color:var(--ink);border:1px solid var(--line)}
+.btn.quiet:hover{background:var(--hover)}
+.home{text-align:center;padding-top:13vh}
+.home img.logo{width:92px;height:92px}
+.home form{margin:26px auto 44px;max-width:560px}
+.home form input{width:100%;height:50px;border-radius:25px;padding:0 22px;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;text-align:left}
+.grid button{display:flex;gap:10px;align-items:center;padding:11px 12px;background:var(--field);min-width:0;text-align:left}
+.grid button:hover{background:var(--hover)}
+.grid span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
+.home h2{text-align:left}
+.pic{width:20px;height:20px;border-radius:5px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--go);color:var(--on)}
+.row{display:flex;align-items:center;gap:12px;padding:7px 10px;border-radius:9px}
+.row:hover{background:var(--hover)}
+.row time{color:var(--soft);font-size:12.5px;font-variant-numeric:tabular-nums;width:44px;flex:none}
+.row a,.row .t{flex:1;min-width:0;color:inherit;text-decoration:none;display:flex;gap:10px;align-items:baseline}
+.row b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
+.row i{font-style:normal;color:var(--soft);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 5 0}
+.x{width:32px;height:32px;display:grid;place-items:center;color:var(--soft);flex:none}
+.x:hover{background:var(--hover);color:var(--ink)}
+.x svg{width:13px;height:13px}
+#q{width:100%;margin-bottom:12px}
+.set{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.set:has([type=checkbox]){flex-wrap:nowrap}
+.set select,.set input[type=text]{width:260px;max-width:100%}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);padding:0;flex:none}
+pre{background:var(--field);border:1px solid var(--line);border-radius:9px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:6px 0;user-select:text;-webkit-user-select:text}
+.code{display:flex;gap:8px;align-items:start}.code pre{flex:1;min-width:0}.code button{margin-top:6px}
+.flow{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+.flow header{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.flow header input{flex:1;min-width:140px;border-color:transparent;background:none;font-weight:600;padding:6px 8px}
+.flow header input:hover,.flow header input:focus{background:var(--field)}
+.flow .holes{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.flow small{color:var(--soft)}
+.err{padding-top:18vh}
+</style></head><body><main></main>
+<script src="text.js"></script>
+<script>
+'use strict'
+const main = document.querySelector('main'), name = location.pathname.replace(/^\/+/, '') || 'newtab'
+const send = (page, o) => window.ipc.postMessage(JSON.stringify({ page, ...o }))
+const el = (tag, cls, text, on) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (on) e.onclick = on; return e }
+const cross = on => { const b = el('button', 'x', null, on); b.innerHTML = '<svg class="i" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4L4 14"/></svg>'; b.setAttribute('aria-label', T.remove); b.title = T.remove; return b }
+const short = u => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
+const letter = u => el('span', 'pic', (short(u)[0] || '?').toUpperCase())
+let T = TEXT.en, word = ''
+function show(m) {
+  got = true
+  T = TEXT[m.lang]
+  document.documentElement.lang = m.lang
+  const d = m.data, had = document.activeElement?.id === 'q'
+  main.textContent = ''; main.className = ''
+  document.title = name === 'newtab' ? T.new : T[name] || 'Dino'
+  ;(views[name] || views.newtab)(d, m)
+  if (had) { const q = document.getElementById('q'); q?.focus(); q?.setSelectionRange(word.length, word.length) }
+}
+const head = () => main.append(el('h1', '', T[name]))
+const filter = (d, draw) => { const q = el('input'); q.id = 'q'; q.type = 'search'; q.placeholder = T.filter; q.setAttribute('aria-label', T.filter); q.value = word; const box = el('div'); q.oninput = () => { word = q.value; box.textContent = ''; draw(box, word.toLowerCase()) }; main.append(q, box); draw(box, word.toLowerCase()) }
+const pages = (what, days) => d => {
+  head()
+  if (!d[what].length) return main.append(el('p', '', T['empty_' + what]))
+  filter(d, (box, w) => {
+    let day = ''
+    for (const p of d[what].filter(p => (p.title + p.url).toLowerCase().includes(w)).slice(0, 500)) {
+      const t = new Date(p.time * 1000), k = t.toLocaleDateString(document.documentElement.lang, { weekday: 'long', day: 'numeric', month: 'long' })
+      if (days && k !== day) box.append(el('h2', '', day = k))
+      const r = el('div', 'row'), a = el('a')
+      a.href = p.url; a.onclick = e => { e.preventDefault(); send('open', { url: p.url, new: e.metaKey || e.ctrlKey }) }
+      a.append(el('b', '', p.title || short(p.url)), el('i', '', short(p.url)))
+      if (days) r.append(el('time', '', t.toTimeString().slice(0, 5))); else r.append(letter(p.url))
+      r.append(a, cross(() => send('forget', { what, url: p.url })))
+      box.append(r)
+    }
+  })
+}
+const holes = s => [...new Set([...JSON.stringify(s).matchAll(/\{\{\s*(.*?)\s*\}\}/g)].map(m => m[1]))]
+const code = (label, text) => { main.append(el('p', '', label)); const r = el('div', 'code'), b = el('button', 'btn quiet', T.copy, () => { const s = getSelection(), g = document.createRange(); g.selectNodeContents(r.firstChild); s.removeAllRanges(); s.addRange(g); document.execCommand('copy'); s.removeAllRanges(); b.textContent = T.copied }); r.append(el('pre', '', text), b); main.append(r) }
+const views = {
+  newtab(d) {
+    main.className = 'home'
+    const l = el('img', 'logo'); l.src = 'dino.svg'; l.alt = 'Dino'
+    const f = el('form'), q = el('input'); q.placeholder = T.address; q.setAttribute('aria-label', T.address); q.autocomplete = 'off'; q.name = 'q'
+    f.onsubmit = e => { e.preventDefault(); if (q.value.trim()) send('open', { url: q.value }) }
+    f.append(q); main.append(l, f)
+    if (d.private) { const p = el('p', '', T.private_about); p.style.margin = '0 auto'; return main.append(p) }
+    for (const [k, list] of [['top', d.top], ['bookmarks', d.bookmarks]]) if (list.length) {
+      const g = el('div', 'grid')
+      for (const p of list) { const b = el('button', '', null, e => send('open', { url: p.url, new: e.metaKey || e.ctrlKey })); b.title = p.url; b.append(letter(p.url), el('span', '', p.title || short(p.url))); g.append(b) }
+      main.append(el('h2', '', T[k]), g)
+    }
+  },
+  history: pages('history', true), bookmarks: pages('bookmarks'),
+  downloads(d) {
+    head()
+    if (!d.downloads.length) return main.append(el('p', '', T.empty_downloads))
+    for (const f of d.downloads) {
+      const r = el('div', 'row'), t = el('div', 't')
+      t.append(el('b', '', f.path.split(/[\\/]/).pop()), el('i', '', f.state === 'done' ? short(f.url) : T[f.state]))
+      r.append(t)
+      if (f.state === 'done') r.append(el('button', 'btn quiet', T.open, () => send('file', { path: f.path })), el('button', 'btn quiet', T.reveal_do, () => send('reveal', { path: f.path })))
+      r.append(cross(() => send('forget', { what: 'downloads', url: f.path }))); main.append(r)
+    }
+  },
+  flows(d) {
+    head()
+    const list = Object.entries(d.flows)
+    if (!list.length) main.append(el('p', '', T.empty_flows))
+    for (const [k, f] of list) {
+      const box = el('section', 'flow'), h = el('header'), n = el('input'), need = holes(f.steps), args = {}, hs = el('div', 'holes')
+      n.value = k; n.setAttribute('aria-label', T.rename); n.onchange = () => send('rename', { url: k, to: n.value })
+      for (const a of need) { const i = el('input'); i.placeholder = a; i.setAttribute('aria-label', a); if (/pass|parol/i.test(a)) i.type = 'password'; i.oninput = () => { args[a] = i.value }; hs.append(i) }
+      h.append(n, el('small', '', `${f.steps.length} ${T.steps}, ${f.runs} ${T.runs}`), el('button', 'btn', T.run, () => { const miss = need.findIndex(a => !args[a]); if (miss >= 0) return hs.children[miss].focus(); send('run', { url: k, args }) }), cross(() => send('forget', { what: 'flows', url: k })))
+      box.append(h); if (need.length) box.append(hs)
+      const s = el('details'); s.append(el('summary', '', T.steps), el('pre', '', f.steps.map(x => JSON.stringify(x)).join('\n'))); box.append(s); main.append(box)
+    }
+  },
+  settings(d, m) {
+    const s = d.settings, row = (k, input) => { const l = el('label', 'set'); l.append(el('span', '', T['s_' + k]), input); main.append(l) }
+    const pick = (key, opts) => { const x = el('select'); for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; o.selected = s[key] === v; x.append(o) } x.onchange = () => send('set', { key, value: x.value }); return x }
+    const tick = key => { const x = el('input'); x.type = 'checkbox'; x.checked = s[key]; x.onchange = () => send('set', { key, value: x.checked }); return x }
+    head()
+    row('search', pick('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['yandex', 'Yandex']]))
+    row('lang', pick('lang', [['', T.s_auto], ['uz', 'O‘zbekcha'], ['ru', 'Русский'], ['en', 'English']]))
+    const h = el('input'); h.type = 'text'; h.value = s.home; h.placeholder = T.s_home_ph; h.onchange = () => send('set', { key: 'home', value: h.value.trim() }); row('home', h)
+    row('restore', tick('restore')); row('sleep', tick('sleep'))
+    main.append(el('h2', '', T.s_ai)); row('ai_on', tick('ai')); main.append(el('p', '', T.s_ai_about))
+    const c = d.mcp
+    if (c && m.os === 'android') code(T.s_phone, `adb forward tcp:7733 tcp:${c.port}\nDINO_ADDR=127.0.0.1:7733 DINO_TOKEN=${c.token} dino mcp`)
+    else if (c) { const exe = /\s/.test(c.exe) ? `"${c.exe}"` : c.exe; code(T.s_claude, `claude mcp add --scope user dino -- ${exe} mcp`); code(T.s_other, JSON.stringify({ mcpServers: { dino: { command: c.exe, args: ['mcp'] } } }, null, 2)) }
+    main.append(el('h2', '', T.s_data))
+    let sure = false
+    const b = el('button', 'btn quiet', T.s_clear, () => { if (sure) { send('clear'); return } sure = true; b.textContent = T.s_clear_sure }); main.append(b)
+    main.append(el('h2', '', `Dino ${m.version}`), el('p', '', T.s_about))
+  },
+  error() {
+    const q = new URLSearchParams(location.search), u = q.get('u') || ''
+    main.className = 'err'; document.title = short(u)
+    main.append(el('h1', '', T.e_title), el('p', '', short(u)), el('p', '', q.get('why') || ''), el('button', 'btn', T.e_retry, () => send('open', { url: u })))
+  }
+}
+
+// The browser may not know this page is open yet, so ask until it answers.
+let got = false
+const ask = () => { if (!got) { send('data'); setTimeout(ask, 150) } }
+ask()
+</script></body></html>
