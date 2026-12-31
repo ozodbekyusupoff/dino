@@ -2,7 +2,7 @@
 // N signs every message to the browser, NAME is the only door in, FK is the key frames use between themselves.
 (function (N, NAME, FK, KEYS) {
   'use strict'
-  const W = window, D = document
+  const W = window; let D = document
   if (Object.getOwnPropertyDescriptor(W, NAME)) return
   // Pages may replace any of these later, so keep our own.
   const apply = Reflect.apply, S = JSON.stringify, top = W === W.top
@@ -18,7 +18,7 @@
 
   // ---------- what the page does: listeners, shadow roots, console, network ----------
   const heard = new WeakMap(), roots = new WeakMap(), logs = [], net = []
-  let flying = 0, busy = 0, say = null
+  let flying = 0, busy = 0, say = null, held = false // held: a run of the page above, for its frames.
   const add = EventTarget.prototype.addEventListener
   const listen = (t, e, f) => apply(add, t, [e, f, true])
   EventTarget.prototype.addEventListener = function addEventListener(type, fn, opt) {
@@ -70,9 +70,9 @@
   for (const k of ['alert', 'confirm', 'prompt']) {
     const f = W[k]
     W[k] = function (m, d) {
-      if (!busy) return apply(f, W, arguments)
+      if (!busy && !held) return apply(f, W, arguments)
       const a = k === 'alert' ? undefined : k === 'confirm' ? !!say : say == null || say === false ? null : say === true ? String(d || '') : String(say)
-      asked.push(`${k} "${clip(m, 200)}"${k === 'alert' ? '' : ' answered ' + S(a)}`)
+      told(`${k} "${clip(m, 200)}"${k === 'alert' ? '' : ' answered ' + S(a)}`)
       return a
     }
   }
@@ -81,13 +81,14 @@
   let live = false, next = 1, last = new Map(), moved = 0
   const memo = new WeakMap(), ids = new WeakMap(), els = new Map(), marks = new Map(), wake = new Set(), watched = new WeakSet()
   const ring = () => { for (const f of [...wake]) f() }
-  const dirty = n => { for (let p = n; p; p = p.assignedSlot || p.parentNode || p.host) memo.delete(p) }
+  let seenList = null, seenAt = 0, byName = null
+  const dirty = n => { seenList = byName = null; for (let p = n; p; p = p.assignedSlot || p.parentNode || p.host) memo.delete(p) }
   const eat = rs => { if (rs.length) { moved = now(); for (const r of rs) dirty(r.target) } }
   const mo = new MutationObserver(rs => { eat(rs); ring() })
   const watch = r => {
     if (watched.has(r)) return
     watched.add(r)
-    mo.observe(r, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['role', 'aria-label', 'aria-labelledby', 'href', 'type', 'title', 'alt', 'contenteditable', 'onclick', 'class', 'style', 'hidden', 'disabled', 'open'] })
+    mo.observe(r, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['role', 'aria-label', 'aria-labelledby', 'href', 'type', 'title', 'alt', 'value', 'contenteditable', 'onclick', 'class', 'style', 'hidden', 'disabled', 'open'] })
   }
   const start = () => { if (!live) { live = true; watch(D) } }
   const idOf = el => {
@@ -212,10 +213,20 @@
     if (el.disabled || el.getAttribute('aria-disabled') === 'true') s += ' (disabled)'
     return s
   }
-  const entries = () => { start(); eat(mo.takeRecords()); return scan(D.body || D.documentElement).filter(e => visible(e.at || e.el)) }
+  // Kept while nothing on the page changes; a style sheet can still hide things unseen, so never for long.
+  const entries = () => {
+    start(); eat(mo.takeRecords())
+    if (!seenList || now() - seenAt > 250) { byName = null; seenList = scan(D.body || D.documentElement).filter(e => visible(e.at || e.el)); seenAt = now() }
+    return seenList
+  }
+  // Long work lets the page draw in between, so it stays smooth at any refresh rate.
+  let slice = 0
+  const breathe = async () => { if (now() - slice > 4) { await turn(); slice = now() } }
   async function all(pre) {
     const out = []
+    slice = now()
     for (const e of entries()) {
+      await breathe()
       if (e.role !== 'frame') { out.push([e.role ? pre + idOf(e.el) : pre + 't' + idOf(e.el) + e.s.slice(0, 40), line(e, pre)]); continue }
       const b = e.el.getBoundingClientRect()
       if (b.width < 3 || b.height < 3) continue
@@ -226,17 +237,74 @@
   }
 
   // ---------- frames: agents talk to each other over private ports, whatever the origin ----------
+  // A page must not learn FK: with it, it could drive another site's frame. So only the browser's own functions touch these messages, never ones the page may have changed.
+  const own = (C, k) => { const f = Object.getOwnPropertyDescriptor(C.prototype, k).get; return x => apply(f, x, []) }
+  // So FK itself never leaves this script. A frame takes steps only with the key of its own site: SHA-256 of FK and the site's address.
+  // crypto.subtle is missing on http pages. The array makers are kept too: a changed one would be handed FK.
+  const Bytes = W.Uint8Array, Words = W.Uint32Array, K = new Words(64), H = new Words(8), code = String.prototype.charCodeAt
+  for (let n = 0, p = 2; n < 64; p++) {
+    let prime = true
+    for (let q = 2; q * q <= p; q++) if (p % q === 0) prime = false
+    if (!prime) continue
+    if (n < 8) H[n] = Math.sqrt(p) % 1 * 2 ** 32
+    K[n++] = Math.cbrt(p) % 1 * 2 ** 32
+  }
+  const keyFor = site => {
+    const n = FK.length + site.length, size = (n + 72) >> 6 << 6, b = new Bytes(size), h = new Words(8), w = new Words(64), r = (x, k) => x >>> k | x << 32 - k
+    for (let i = 0; i < n; i++) b[i] = i < FK.length ? apply(code, FK, [i]) : apply(code, site, [i - FK.length])
+    for (let i = 0; i < 8; i++) h[i] = H[i]
+    b[n] = 128; b[size - 2] = n >> 5; b[size - 1] = n << 3
+    for (let at = 0; at < size; at += 64) {
+      for (let i = 0; i < 16; i++) w[i] = b[at + i * 4] << 24 | b[at + i * 4 + 1] << 16 | b[at + i * 4 + 2] << 8 | b[at + i * 4 + 3]
+      for (let i = 16; i < 64; i++) { const x = w[i - 15], y = w[i - 2]; w[i] = w[i - 16] + (r(x, 7) ^ r(x, 18) ^ x >>> 3) + w[i - 7] + (r(y, 17) ^ r(y, 19) ^ y >>> 10) }
+      let A = h[0], B = h[1], C = h[2], D = h[3], E = h[4], F = h[5], G = h[6], I = h[7]
+      for (let i = 0; i < 64; i++) {
+        const t = I + (r(E, 6) ^ r(E, 11) ^ r(E, 25)) + (E & F ^ ~E & G) + K[i] + w[i] | 0, u = (r(A, 2) ^ r(A, 13) ^ r(A, 22)) + (A & B ^ A & C ^ B & C) | 0
+        I = G; G = F; F = E; E = D + t | 0; D = C; C = B; B = A; A = t + u | 0
+      }
+      h[0] += A; h[1] += B; h[2] += C; h[3] += D; h[4] += E; h[5] += F; h[6] += G; h[7] += I
+    }
+    let out = ''
+    for (let i = 0; i < 8; i++) out += h[i] + '.'
+    return out
+  }
+  const name = o => o[0] === 'h' ? o : 'null' // http and https; the rest have no address of their own.
+  const mine = keyFor(name(W.origin)), born = new WeakMap(), getB = WeakMap.prototype.get, setB = WeakMap.prototype.set
+  const send = W.postMessage, above = W.parent, Channel = W.MessageChannel, hush = Event.prototype.stopImmediatePropagation, open = MessagePort.prototype.start
+  const dataOf = own(MessageEvent, 'data'), portsOf = own(MessageEvent, 'ports'), fromOf = own(MessageEvent, 'source'), siteOf = own(MessageEvent, 'origin'), innerI = own(HTMLIFrameElement, 'contentWindow'), innerF = own(HTMLFrameElement, 'contentWindow'), port1 = own(Channel, 'port1'), port2 = own(Channel, 'port2')
+  // What goes up needs no secret, and must not carry one: the page above may be such an empty one.
+  const up = o => apply(send, above, [{ k: NAME, ...o }, '*'])
+  const told = s => { if (!top) up({ asked: s }); else if (busy && asked.length < 50) asked.push(s) }
+  // A run starts or ends: dialogs in the frames are answered for as long as it lasts.
+  const hold = on => { for (const f of deep('iframe,frame', D, true)) tell(f, { op: 'hold', on, say }, 500).catch(() => {}) }
   const tell = (frame, op, ms) => new Promise((ok, no) => {
-    const c = new MessageChannel(), k = later(() => no(Error('the frame did not answer')), ms || 30000)
-    c.port1.onmessage = e => { clear(k); e.data.e ? no(Error(e.data.e)) : ok(e.data.v) }
-    frame.contentWindow.postMessage({ k: FK, op }, '*', [c.port2])
+    const w = frame.tagName === 'IFRAME' ? innerI(frame) : frame.tagName === 'FRAME' && innerF(frame)
+    if (!w) return no(Error('that is not a frame, look again'))
+    const site = apply(getB, born, [w]) // An empty frame on Android has no script of ours and never told its site.
+    if (!site) return no(Error('this frame cannot be read'))
+    let done = false
+    // The step has begun. If it closes its own frame, no answer can come, and that is fine.
+    const closed = async () => { while (!done && frame.isConnected) await sleep(50); if (!done) { clear(k); ok() } }
+    const c = new Channel(), p = port1(c), k = later(() => { done = true; no(Error('the frame did not answer')) }, ms || 30000)
+    apply(add, p, ['message', e => { const d = dataOf(e); if (d.on) return closed(); done = true; clear(k); d.e ? no(Error(d.e)) : ok(d.v) }])
+    apply(open, p, [])
+    apply(send, w, [{ k: keyFor(site), op: op.op === 'act' ? { ...op, run: held || busy > 0, say } : op }, site === 'null' ? '*' : site, [port2(c)]])
   })
   listen(W, 'message', e => {
-    if (!e.data || e.data.k !== FK || !e.ports[0]) return
-    e.stopImmediatePropagation()
-    const p = e.ports[0]
-    doOp(e.data.op).then(v => p.postMessage({ v }), x => p.postMessage({ e: x.message }))
+    const d = dataOf(e)
+    if (!d || d.k !== mine && d.k !== NAME) return
+    apply(hush, e, [])
+    if (d.k === NAME && d.born) { apply(setB, born, [fromOf(e), name(siteOf(e))]); if (busy || held) hold(true); return }
+    if (d.k === NAME) return d.asked ? told(clip(d.asked, 260)) : note()
+    if (top || fromOf(e) !== above) return
+    const p = portsOf(e)[0], o = d.op
+    if (D !== W.document) { D = W.document; live = false; seenList = byName = null }
+    if (o.run) { held = true; say = o.say }
+    if (o.op === 'act') o.begin = () => p.postMessage({ on: true })
+    doOp(o).then(v => p.postMessage({ v }), x => p.postMessage({ e: x.message }))
   })
+
+  if (!top) up({ born: true })
 
   // ---------- finding ----------
   const change = ms => new Promise(r => { const f = () => { wake.delete(f); clear(k); r() }, k = later(f, ms); wake.add(f) })
@@ -244,12 +312,18 @@
   for (const e of ['load', 'transitionend', 'animationend', 'input']) listen(W, e, ring)
   const deep = (sel, root, many) => {
     const hit = many ? [...root.querySelectorAll(sel)] : root.querySelector(sel)
-    if (many ? hit.length : hit) return hit
-    for (const h of root.querySelectorAll('*')) { const r = roots.get(h) || h.shadowRoot; if (r) { const x = deep(sel, r, many); if (many ? x.length : x) return x } }
-    return many ? [] : null
+    if (!many && hit) return hit
+    for (const h of root.querySelectorAll('*')) { const r = roots.get(h) || h.shadowRoot; if (r) { const x = deep(sel, r, many); if (many) hit.push(...x); else if (x) return x } }
+    return many ? hit : null
   }
   const pick = (role, name) => {
-    const want = name.toLowerCase(), all = entries().filter(e => e.role && e.role !== 'frame' && (!role || e.role === role || (role === 'click' && e.role === 'button')))
+    const want = name.toLowerCase(), every = entries()
+    // Exact names come from a table, made once per look.
+    if (!byName) { byName = new Map(); for (const e of every) if (e.role && e.role !== 'frame') { const n = (e.at ? textOf(e.at) : nameOf(e.el)).toLowerCase(); byName.has(n) ? byName.get(n).push(e) : byName.set(n, [e]) } }
+    // A button's value can change without the page noticing, so the name is read once more.
+    const exact = byName.get(want)?.find(e => (!role || e.role === role || (role === 'click' && e.role === 'button')) && (e.at ? textOf(e.at) : nameOf(e.el)).toLowerCase() === want)
+    if (exact) return exact.el
+    const all = every.filter(e => e.role && e.role !== 'frame' && (!role || e.role === role || (role === 'click' && e.role === 'button')))
     const names = all.map(e => [e, (e.at ? textOf(e.at) : nameOf(e.el)).toLowerCase()])
     const hit = names.find(x => x[1] === want) || names.find(x => x[1].startsWith(want)) || names.find(x => x[1].includes(want))
       || names.find(x => [x[0].el.name, x[0].el.id, x[0].el.placeholder].some(v => typeof v === 'string' && v.toLowerCase() === want))
@@ -276,21 +350,40 @@
     const w = String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(x => x.length > 2)
     return entries().filter(e => e.role && e.role !== 'frame').map(e => [w.filter(x => nameOf(e.el).toLowerCase().includes(x.slice(0, Math.max(3, x.length - 2)))).length, e]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 4).map(x => line(x[1], '')).join(', ')
   }
+  // Is this element or text there (and visible), in this page or a frame of it?
+  // A number is a ref where it was read, and a ref is looked for nowhere else.
+  const digits = /^\[?(\d+)\]?$/
+  async function shown(t, see, ref) {
+    t = String(t)
+    const m = /^\[?f(\d+)\.(.+?)\]?$/.exec(t), f = m && els.get(+m[1])?.deref()
+    if (m) return !!f && f.isConnected && tell(f, { op: 'shown', t: m[2], see, ref: true }, 2000).catch(() => !!see)
+    const n = digits.exec(t), el = n && !top && !ref ? null : find(t)
+    if (n && (ref || top && marks.has(+n[1]))) return !!el && (!see || visible(el))
+    if (el ? !see || visible(el) : !t.startsWith('css=') && (D.body?.innerText || '').toLowerCase().includes(t.toLowerCase())) return true
+    for (const f of deep('iframe,frame', D, true)) if (visible(f) && await tell(f, { op: 'shown', t, see }, 500).catch(() => false)) return true
+    return false
+  }
   // Runs ops[name] on the target, in whichever frame holds it, as soon as it exists and is enabled.
-  async function act(t, name, arg, ms) {
+  // The person pressed stop: what is under way ends before its next move, in the frames too.
+  let halts = 0
+  const going = g => { if (halts !== g) throw Error('stopped by the person') }
+  async function act(t, name, arg, ms, begin) {
     start()
+    const g = halts
     const m = /^\[?f(\d+)\.(.+?)\]?$/.exec(String(t))
     if (m) {
       const f = els.get(+m[1])?.deref()
       if (!f || !f.isConnected) throw Error(`frame f${m[1]} is gone, look again`)
+      begin?.()
       return tell(f, { op: 'act', t: m[2], name, arg, ms }, ms + 1000)
     }
     const end = now() + ms
     for (let i = 0; ; i++) {
+      going(g)
       const el = find(t)
-      if (el && (name === 'read' || !el.disabled)) return ops[name](el, arg)
-      if (!el && i % 3 === 1) for (const f of deep('iframe', D, true)) {
-        if (await tell(f, { op: 'has', t }, 200).catch(() => false)) return tell(f, { op: 'act', t, name, arg, ms: Math.max(200, end - now()) }, ms + 1000)
+      if (el && (name === 'read' || !el.disabled)) return begin?.(), ops[name](el, arg)
+      if (!el && i % 3 === 1 && !digits.test(t)) for (const f of deep('iframe,frame', D, true)) {
+        if (await tell(f, { op: 'has', t }, 200).catch(() => false)) return going(g), begin?.(), tell(f, { op: 'act', t, name, arg, ms: Math.max(200, end - now()) }, ms + 1000)
       }
       if (now() >= end) {
         if (el) throw Error(`${t} is disabled`)
@@ -426,11 +519,12 @@
   const grab = (s, root) => { const [q, at] = s.split('@'), e = q ? root.querySelector(q) : root; return e ? ops.read(e, at) : null }
   async function step(s, ms) {
     ms = s.timeout ?? ms
-    if ('dialog' in s) { say = s.dialog; return }
+    const g = halts
+    if ('dialog' in s) { say = s.dialog; return hold(true) }
     if ('click' in s) return act(s.click, 'click', { mod: s.mod }, ms)
     if ('dblclick' in s) return act(s.dblclick, 'click', { twice: true }, ms)
     if ('rightclick' in s) return act(s.rightclick, 'click', { right: true }, ms)
-    if ('fill' in s) { const out = []; for (const k of Object.keys(s.fill)) { const n = await act(k, 'fill', s.fill[k], ms); if (n) out.push(`${k}: ${n}`) } return out.join('; ') }
+    if ('fill' in s) { const out = []; for (const k of Object.keys(s.fill)) { await breathe(); going(g); const n = await act(k, 'fill', s.fill[k], ms); if (n) out.push(`${k}: ${n}`) } return out.join('; ') }
     if ('type' in s) return s.on == null ? ops.type(D.activeElement || D.body, s.type) : act(s.on, 'type', s.type, ms)
     if ('press' in s) return s.on == null ? ops.press(D.activeElement || D.body, s.press) : act(s.on, 'press', s.press, ms)
     if ('hover' in s) return act(s.hover, 'hover', 0, ms)
@@ -446,13 +540,13 @@
     }
     if ('wait' in s) {
       if (typeof s.wait === 'number') return sleep(s.wait)
-      const end = now() + ms, has = async () => find(s.wait) || (!s.wait.startsWith('css=') && (D.body?.innerText || '').toLowerCase().includes(s.wait.toLowerCase()))
-      while (!(await has())) { if (now() > end) throw Error(`${S(s.wait)} did not appear in ${ms} ms`); await change(100) }
+      const end = now() + ms
+      while (!(await shown(s.wait))) { going(g); if (now() > end) throw Error(`${S(s.wait)} did not appear in ${ms} ms`); await change(100) }
       return
     }
     if ('gone' in s) {
-      const end = now() + ms, has = () => { const e = find(s.gone); return e ? visible(e) : !s.gone.startsWith?.('css=') && (D.body?.innerText || '').includes(s.gone) }
-      while (has()) { if (now() > end) throw Error(`${S(s.gone)} is still there after ${ms} ms`); await change(100) }
+      const end = now() + ms
+      while (await shown(s.gone, true)) { going(g); if (now() > end) throw Error(`${S(s.gone)} is still there after ${ms} ms`); await change(100) }
       return
     }
     if ('read' in s) {
@@ -463,7 +557,7 @@
       return list.slice(0, s.max || 500).map(e => s.fields ? Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, grab(f, e)])) : ops.read(e, s.attr))
     }
     if ('js' in s) return js(s.js)
-    throw Error(`unknown step ${S(s)}`)
+    throw Error(`unknown step {${Object.keys(s)}}`)
   }
   const js = async code => {
     let f
@@ -476,7 +570,10 @@
   }
   const ready = () => D.readyState !== 'loading' ? null : new Promise(r => apply(add, D, ['DOMContentLoaded', r, { once: true }]))
   async function look(o) {
-    if (o.text) return { text: clip2((D.querySelector('article,main,[role=main]') || D.body).innerText, o.max || 20000) }
+    if (o.text) { // The largest part, unless it is only a teaser next to the real text.
+      const size = e => e.textContent.length, big = [...D.querySelectorAll('article,main,[role=main]')].sort((a, b) => size(b) - size(a))[0], all = D.body.innerText, part = big ? big.innerText : ''
+      return { text: clip2(part.length > all.length * .3 ? part : all, o.max || 20000) }
+    }
     const cur = await all('')
     const map = new Map(cur), old = last
     last = map
@@ -493,12 +590,18 @@
   }
   const clip2 = (s, n) => (s = String(s || '').replace(/\n{3,}/g, '\n\n')).length > n ? s.slice(0, n) + `\n… ${s.length - n} more characters` : s
   async function doOp(o, id) {
+    // Before anything waits: a page may still be loading with steps in the queue.
+    if (o.op === 'halt') { halts++; ring(); for (const f of deep('iframe,frame', D, true)) tell(f, { op: 'halt' }, 500).catch(() => {}); return }
+    if (o.op === 'hold') { held = o.on; say = o.say; return hold(o.on) }
+    const g = halts
     await ready()
+    going(g)
     start()
     switch (o.op) {
       case 'lines': return all(o.pre)
       case 'has': return !!find(o.t)
-      case 'act': return act(o.t, o.name, o.arg, o.ms)
+      case 'shown': return shown(o.t, o.see, o.ref)
+      case 'act': return act(o.t, o.name, o.arg, o.ms, o.begin)
       case 'see': if (!o.now) await settle(); return look(o)
       case 'inspect': return act(o.target, 'inspect', o, o.ms || 3000)
       case 'logs': {
@@ -507,12 +610,12 @@
         return { console: f(logs), network: f(net.map(r => `${r.method} ${r.status || '…'} ${r.ms}ms ${clip(r.url, 200)}`)), files: performance.getEntriesByType('resource').length }
       }
       case 'run': {
-        busy++; say = null; asked = []
+        busy++; say = null; asked = []; hold(true)
         try {
           for (let i = o.from; i < o.steps.length; i++) {
             post({ t: 's', id, k: i })
             let v
-            try { v = await step(o.steps[i], o.ms) } catch (e) { return { failed: i, why: e.message, asked, see: await look({ diff: true, max: 3000 }) } }
+            try { going(g); v = await step(o.steps[i], o.ms); going(g) } catch (e) { return { failed: i, why: e.message, asked, see: await look({ diff: true, max: 3000 }) } }
             if (v !== undefined && v !== '') post({ t: 'p', id, k: i, v })
             await null
             if (!leaving) await ('fill' in o.steps[i] ? turn() : sleep(0)) // Lets a script's own redirect show itself.
@@ -523,7 +626,7 @@
           if (o.quiet) return { asked }
           await settle()
           return { asked, see: await look({ diff: true, max: o.max || 4000 }) }
-        } finally { busy--; say = null }
+        } finally { busy--; say = null; hold(busy > 0) }
       }
     }
     throw Error('unknown op')
@@ -542,9 +645,12 @@
   let rec = false, typed = false
   const tag = el => { const e = el.closest('a[href],button,input,select,textarea,summary,[role],[contenteditable]') || el, r = roleOf(e) || 'click'; return `${r} "${nameOf(e)}"` }
   listen(W, 'click', e => { if (rec && e.isTrusted && !e.target.closest('input:not([type=submit]):not([type=button]),select,textarea,label')) post({ t: 'rec', s: { click: tag(e.composedPath()[0]) } }) })
+  // Typing in a frame counts for the whole page.
+  const note = () => { typed = true; if (!top) up({ typed: true }) }
+  listen(W, 'input', e => { if (e.isTrusted) note() })
   listen(W, 'change', e => {
     if (!e.isTrusted) return
-    typed = true
+    note()
     const el = e.target
     if (rec) post({ t: 'rec', s: { fill: { [tag(el)]: el.type === 'password' ? '{{password}}' : el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.tagName === 'SELECT' ? el.selectedOptions[0]?.label : el.value } } })
   })
@@ -555,11 +661,14 @@
     if (e.isTrusted && Object.hasOwn(KEYS, k)) { e.preventDefault(); e.stopImmediatePropagation(); post({ t: 'key', k: KEYS[k] }) }
   })
   if (!top) return
+  apply(add, W, ['focus', e => { if (e.target === W) post({ t: 'touch' }) }])
+  // The reader button shows on pages with enough running text.
+  const wordy = () => { let n = 0; for (const p of D.querySelectorAll('p')) if ((n += (p.textContent || '').length) > 1500) return post({ t: 'text' }) }
   let at = location.href
   const tick = () => { if (location.href !== at) { at = location.href; post({ t: 'url' }); later(() => post({ t: 'url' }), 120) } } // Again a little later: WebView2 learns the new address after us.
   for (const k of ['pushState', 'replaceState']) { const f = history[k]; history[k] = function () { const r = apply(f, this, arguments); tick(); return r } }
   for (const e of ['popstate', 'hashchange']) listen(W, e, tick)
   const icon = () => { const l = D.querySelector('link[rel~=icon]'); post({ t: 'icon', u: l ? l.href : /^http/.test(location.protocol) ? location.origin + '/favicon.ico' : '' }) }
   post({ t: 'hello', u: location.href })
-  Promise.resolve(ready()).then(icon)
+  Promise.resolve(ready()).then(() => { icon(); later(wordy, 400) })
 })("demo","_dino","demo",{})

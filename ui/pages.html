@@ -2,25 +2,56 @@
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Dino</title>
 <link rel="stylesheet" href="dino.css"><link rel="icon" href="dino.svg">
 <style>
-main{max-width:760px;margin:0 auto;padding:36px 20px 80px}
-h1{font-size:26px;font-weight:650;letter-spacing:-.01em;margin:0 0 20px;text-wrap:balance}
+body{min-height:100vh;background:var(--bar)}
+main{max-width:780px;margin:0 auto;padding:40px 24px 80px}
+h1{font-size:28px;font-weight:680;letter-spacing:-.02em;margin:0 0 20px;text-wrap:balance}
 h2{font-size:15px;font-weight:650;margin:34px 0 10px}
 p{color:var(--soft);max-width:60ch;margin:8px 0}
-input,select{background:var(--field);border:1px solid var(--line);border-radius:9px;padding:9px 12px;min-width:0}
+input,select{background:var(--field);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-width:0}
 .btn{background:var(--go);color:var(--on);padding:8px 15px;font-weight:600;flex:none}
 .btn.quiet{background:none;color:var(--ink);border:1px solid var(--line)}
 .btn.quiet:hover{background:var(--hover)}
-.home{text-align:center;padding-top:13vh}
-.home img.logo{width:92px;height:92px}
-.home form{margin:26px auto 44px;max-width:560px}
-.home form input{width:100%;height:50px;border-radius:25px;padding:0 22px;font-size:16px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;text-align:left}
-.grid button{display:flex;gap:10px;align-items:center;padding:11px 12px;background:var(--field);min-width:0;text-align:left}
-.grid button:hover{background:var(--hover)}
-.grid span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
-.home h2{text-align:left}
-.pic{width:20px;height:20px;border-radius:5px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--go);color:var(--on)}
-.row{display:flex;align-items:center;gap:12px;padding:7px 10px;border-radius:9px}
+.at-home{background:var(--back)}
+.home{max-width:860px;padding-top:max(5vh,20px)}
+.home .hero{position:relative;max-width:640px;margin:0 auto}
+.home .face{width:178px;margin:0 0 -30px 34px;height:148px}
+.home .face svg{display:block;width:100%;overflow:visible}
+.home h1{position:absolute;left:236px;top:58px;margin:0;font-size:clamp(20px,3.4vw,29px);line-height:1.15}
+.home form{position:relative;background:var(--card);border-radius:20px;box-shadow:0 2px 14px #0002;display:flex;align-items:center;padding-left:20px;gap:12px}
+.home form:focus-within{box-shadow:0 0 0 3px var(--go),0 2px 14px #0002}
+.home form input{flex:1;height:62px;border:0;background:none;padding:0 20px 0 0;font-size:18px;outline:0}
+.home form svg{color:var(--soft)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;margin:34px 0 0}
+.tiles button{display:grid;justify-items:center;gap:9px;padding:14px 6px 11px;min-width:0;border-radius:16px}
+.tiles button:hover{background:var(--hover)}
+.tiles .pic{width:46px;height:46px;border-radius:14px;background:var(--card);color:var(--go);font-size:19px;padding:9px;box-shadow:0 1px 3px #0002}
+.tiles span.pic{padding:0}.tiles img.pic,.dark .row img.pic{background:#fff}
+.tiles .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;max-width:100%}
+.box.pc{margin-top:26px;padding:16px 20px 18px}
+.pc header{display:flex;gap:4px 12px;align-items:baseline;flex-wrap:wrap;margin-bottom:14px}
+.box.pc h2{margin:0}
+.pc header span{color:var(--soft);font-size:13px}
+.pc dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:16px 26px;margin:0}
+.pc dt{color:var(--soft);font-size:12.5px}
+.pc dd{margin:0;font-size:21px;font-weight:650;letter-spacing:-.01em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pc dd small{font-size:12.5px;font-weight:400;color:var(--soft);letter-spacing:0;margin-left:6px}
+.pc i{display:block;height:5px;border-radius:3px;background:var(--field);margin-top:7px;overflow:hidden}
+.pc i::before{content:"";display:block;height:100%;width:100%;border-radius:3px;background:var(--go);transform-origin:0 0;transform:scaleX(var(--v,0));transition:transform .5s}
+.pc .hot i::before{background:var(--rec)}
+.home time{position:absolute;right:4px;top:52px;text-align:right;font-size:34px;font-weight:300;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.home time small{display:block;font-size:13px;font-weight:400;letter-spacing:0;color:var(--soft);margin-top:3px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:26px;align-items:start}
+.two>*{min-width:0}
+.box{background:var(--card);border-radius:18px;padding:16px 10px 10px}
+.box h2{margin:0 10px 8px}
+.box p{margin:0 10px 12px;font-size:13.5px}
+.box .btn{margin:0 10px 8px}
+.box .robot{display:flex;gap:8px;align-items:center;color:var(--robot)}
+.box .row .pic{width:18px;height:18px}
+@media(max-width:640px){.two{grid-template-columns:1fr}.home .face{width:128px;height:106px;margin:0 0 -22px 18px}.home h1{left:156px;top:54px;right:0;font-size:19px}.home time{top:4px;font-size:25px}.tiles{grid-template-columns:repeat(4,1fr)}}
+.pic{width:20px;height:20px;border-radius:6px;font-size:11px}
+span.pic{background:var(--wash);color:var(--go)}
+.row{display:flex;align-items:center;gap:12px;padding:8px 10px;border-radius:10px}
 .row:hover{background:var(--hover)}
 .row time{color:var(--soft);font-size:12.5px;font-variant-numeric:tabular-nums;width:44px;flex:none}
 .row a,.row .t{flex:1;min-width:0;color:inherit;text-decoration:none;display:flex;gap:10px;align-items:baseline}
@@ -29,11 +60,22 @@ input,select{background:var(--field);border:1px solid var(--line);border-radius:
 .x{width:32px;height:32px;display:grid;place-items:center;color:var(--soft);flex:none}
 .x:hover{background:var(--hover);color:var(--ink)}
 .x svg{width:13px;height:13px}
+.empty{text-align:center;padding:40px 0}.empty div{width:150px;margin:0 auto 14px}.empty p{margin:0 auto}
 #q{width:100%;margin-bottom:12px}
-.set{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:11px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.set{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:13px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
 .set:has([type=checkbox]){flex-wrap:nowrap}
 .set select,.set input[type=text]{width:260px;max-width:100%}
-input[type=checkbox]{width:20px;height:20px;accent-color:var(--go);padding:0;flex:none}
+.set input[type=checkbox]{appearance:none;-webkit-appearance:none;width:42px;height:25px;border-radius:13px;padding:0;flex:none;background:var(--line);border:0;position:relative;cursor:pointer;transition:background .15s}
+.set input[type=checkbox]::before{content:"";position:absolute;width:19px;height:19px;border-radius:50%;left:3px;top:3px;background:#fff;box-shadow:0 1px 2px #0004;transition:transform .15s}
+.set input[type=checkbox]:checked{background:var(--go)}
+.set input[type=checkbox]:checked::before{transform:translateX(17px)}
+.looks{display:flex;gap:8px;flex-wrap:wrap}
+.looks button{width:34px;height:34px;border-radius:50%;border:2px solid transparent;padding:3px}
+.looks button::before{content:"";display:block;width:100%;height:100%;border-radius:50%;background:var(--sw)}
+.looks [aria-pressed=true]{border-color:var(--ink)}
+.seg{display:flex;background:var(--field);border-radius:11px;padding:3px}
+.seg button{padding:6px 14px;border-radius:8px}
+.seg [aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px #0003;font-weight:600}
 pre{background:var(--field);border:1px solid var(--line);border-radius:9px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:6px 0;user-select:text;-webkit-user-select:text}
 .code{display:flex;gap:8px;align-items:start}.code pre{flex:1;min-width:0}.code button{margin-top:6px}
 .flow{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
@@ -44,23 +86,26 @@ pre{background:var(--field);border:1px solid var(--line);border-radius:9px;paddi
 .flow small{color:var(--soft)}
 .err{padding-top:18vh}
 </style></head><body><main></main>
-<script src="text.js"></script>
+<script src="text.js"></script><script src="tabs.js"></script><script src="ai.js"></script>
 <script>
 'use strict'
 const main = document.querySelector('main'), name = location.pathname.replace(/^\/+/, '') || 'newtab'
-const send = (page, o) => window.ipc.postMessage(JSON.stringify({ page, ...o }))
-const el = (tag, cls, text, on) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (on) e.onclick = on; return e }
-const cross = on => { const b = el('button', 'x', null, on); b.innerHTML = '<svg class="i" viewBox="0 0 18 18"><path d="M4 4l10 10M14 4L4 14"/></svg>'; b.setAttribute('aria-label', T.remove); b.title = T.remove; return b }
-const short = u => u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')
-const letter = u => el('span', 'pic', (short(u)[0] || '?').toUpperCase())
-let T = TEXT.en, word = ''
+const tell = (page, o) => window.ipc.postMessage(JSON.stringify({ page, ...o }))
+const at = (tag, cls, text, on) => { const e = el(tag, cls, text); if (on) e.onclick = on; return e }
+const cross = on => { const b = at('button', 'x', null, on); b.append(icon(I.x)); b.setAttribute('aria-label', T.remove); b.title = T.remove; return b }
+let icons = {}
+const pic = u => { let h = ''; try { h = new URL(u).hostname.replace(/^www\./, '') } catch {} return icons[h] ? picture(icons[h], { url: u }) : letter({ url: u }) }
+const empty = text => { const e = el('div', 'empty'), d = el('div'); alive(d); e.append(d, el('p', '', text)); main.append(e) }
+let word = ''
 function show(m) {
   got = true
   T = TEXT[m.lang]
+  look = [m.theme, m.color]; paint(...look)
+  icons = m.data.icons || {}
   document.documentElement.lang = m.lang
   const d = m.data, had = document.activeElement?.id === 'q'
   main.textContent = ''; main.className = ''
-  document.title = name === 'newtab' ? T.new : T[name] || 'Dino'
+  document.title = name === 'newtab' ? T.new : name === 'ai' ? T.panel_title : T[name] || 'Dino'
   ;(views[name] || views.newtab)(d, m)
   if (had) { const q = document.getElementById('q'); q?.focus(); q?.setSelectionRange(word.length, word.length) }
 }
@@ -68,89 +113,128 @@ const head = () => main.append(el('h1', '', T[name]))
 const filter = (d, draw) => { const q = el('input'); q.id = 'q'; q.type = 'search'; q.placeholder = T.filter; q.setAttribute('aria-label', T.filter); q.value = word; const box = el('div'); q.oninput = () => { word = q.value; box.textContent = ''; draw(box, word.toLowerCase()) }; main.append(q, box); draw(box, word.toLowerCase()) }
 const pages = (what, days) => d => {
   head()
-  if (!d[what].length) return main.append(el('p', '', T['empty_' + what]))
+  if (!d[what].length) return empty(T['empty_' + what])
   filter(d, (box, w) => {
-    let day = ''
+    let last = ''
     for (const p of d[what].filter(p => (p.title + p.url).toLowerCase().includes(w)).slice(0, 500)) {
-      const t = new Date(p.time * 1000), k = t.toLocaleDateString(document.documentElement.lang, { weekday: 'long', day: 'numeric', month: 'long' })
-      if (days && k !== day) box.append(el('h2', '', day = k))
+      const t = new Date(p.time * 1000), k = day(t)
+      if (days && k !== last) box.append(el('h2', '', last = k))
       const r = el('div', 'row'), a = el('a')
-      a.href = p.url; a.onclick = e => { e.preventDefault(); send('open', { url: p.url, new: e.metaKey || e.ctrlKey }) }
+      a.href = p.url; a.onclick = e => { e.preventDefault(); tell('open', { url: p.url, new: e.metaKey || e.ctrlKey }) }
       a.append(el('b', '', p.title || short(p.url)), el('i', '', short(p.url)))
-      if (days) r.append(el('time', '', t.toTimeString().slice(0, 5))); else r.append(letter(p.url))
-      r.append(a, cross(() => send('forget', { what, url: p.url })))
+      if (days) r.append(el('time', '', t.toTimeString().slice(0, 5))); else r.append(pic(p.url))
+      r.append(a, cross(() => tell('forget', { what, url: p.url })))
       box.append(r)
     }
   })
 }
 const holes = s => [...new Set([...JSON.stringify(s).matchAll(/\{\{\s*(.*?)\s*\}\}/g)].map(m => m[1]))]
-const code = (label, text) => { main.append(el('p', '', label)); const r = el('div', 'code'), b = el('button', 'btn quiet', T.copy, () => { const s = getSelection(), g = document.createRange(); g.selectNodeContents(r.firstChild); s.removeAllRanges(); s.addRange(g); document.execCommand('copy'); s.removeAllRanges(); b.textContent = T.copied }); r.append(el('pre', '', text), b); main.append(r) }
+const code = (label, text) => { main.append(el('p', '', label)); const r = el('div', 'code'), b = at('button', 'btn quiet', T.copy, () => { const s = getSelection(), g = document.createRange(); g.selectNodeContents(r.firstChild); s.removeAllRanges(); s.addRange(g); document.execCommand('copy'); s.removeAllRanges(); b.textContent = T.copied }); r.append(el('pre', '', text), b); main.append(r) }
+// The computer's own state. Asked again every 3 seconds, and only while the page is on screen.
+let poll = 0
+function computer(box, tick) {
+  const gb = n => n / 1e9 >= 100 ? Math.round(n / 1e9) : (n / 1e9).toFixed(1), head = el('header'), list = el('dl'), items = {}
+  const put = (k, value, more, part, hot) => {
+    if (!items[k]) { const d = items[k] = el('div'); d.append(el('dt', '', T['pc_' + k]), el('dd'), el('i')); list.append(d) }
+    const d = items[k]; d.className = hot ? 'hot' : ''; d.children[1].replaceChildren(value, el('small', '', more)); d.children[2].hidden = part == null; d.children[2].style.setProperty('--v', Math.min(1, part || 0))
+  }
+  box.append(head, list)
+  window.sys = s => {
+    if (!s.memory) return
+    box.hidden = false
+    head.replaceChildren(el('h2', '', /^Android/.test(s.os) ? T.pc_phone : T.pc), el('span', '', [s.os, s.chip, s.cores && `${s.cores} ${T.pc_cores}`].filter(Boolean).join(' · ')))
+    const [used, all] = s.memory.map(n => n / 2 ** 30), m = used / all
+    put('memory', `${Math.round(m * 100)}%`, `${used.toFixed(1)} / ${Math.round(all)} GB`, m, m > .92)
+    // The first look has no number yet; a phone never has one.
+    if (s.cpu !== undefined) put('cpu', s.cpu == null ? '…' : `${s.cpu}%`, '', (s.cpu || 0) / 100, s.cpu > 90)
+    if (s.disk) put('disk', `${gb(s.disk[0])} GB`, T.pc_free, 1 - s.disk[0] / s.disk[1], s.disk[0] / s.disk[1] < .07)
+    if (s.battery != null) put('battery', `${s.battery}%`, s.charging ? T.pc_power : '', s.battery / 100, s.battery < 15 && !s.charging)
+    put('tabs', s.tabs[0], s.tabs[1] ? `${s.tabs[1]} ${T.pc_asleep}` : '', null)
+  }
+  let first = true // Filled once even when another window covers this one.
+  const ask = () => { if (first || !document.hidden) { first = false; tick(); tell('sys') } }
+  clearInterval(poll); poll = setInterval(ask, 3000); ask(); setTimeout(ask, 700)
+}
+// Chromium has no Uzbek day and month names.
+const UZ = ['yakshanba dushanba seshanba chorshanba payshanba juma shanba', 'yanvar fevral mart aprel may iyun iyul avgust sentabr oktabr noyabr dekabr'].map(s => s.split(' '))
+const day = d => document.documentElement.lang === 'uz' ? `${UZ[0][d.getDay()]}, ${d.getDate()}-${UZ[1][d.getMonth()]}` : d.toLocaleDateString(document.documentElement.lang, { weekday: 'long', day: 'numeric', month: 'long' })
 const views = {
   newtab(d) {
-    main.className = 'home'
-    const l = el('img', 'logo'); l.src = 'dino.svg'; l.alt = 'Dino'
-    const f = el('form'), q = el('input'); q.placeholder = T.address; q.setAttribute('aria-label', T.address); q.autocomplete = 'off'; q.name = 'q'
-    f.onsubmit = e => { e.preventDefault(); if (q.value.trim()) send('open', { url: q.value }) }
-    f.append(q); main.append(l, f)
-    if (d.private) { const p = el('p', '', T.private_about); p.style.margin = '0 auto'; return main.append(p) }
-    for (const [k, list] of [['top', d.top], ['bookmarks', d.bookmarks]]) if (list.length) {
-      const g = el('div', 'grid')
-      for (const p of list) { const b = el('button', '', null, e => send('open', { url: p.url, new: e.metaKey || e.ctrlKey })); b.title = p.url; b.append(letter(p.url), el('span', '', p.title || short(p.url))); g.append(b) }
-      main.append(el('h2', '', T[k]), g)
-    }
+    main.className = 'home'; document.body.className = 'at-home'
+    const hero = el('div', 'hero'), face = el('div', 'face'), f = el('form'), q = el('input'), hour = new Date().getHours(), dino = alive(face)
+    q.placeholder = T.address; q.setAttribute('aria-label', T.address); q.autocomplete = 'off'; q.name = 'q'
+    // It chews what you type.
+    q.oninput = () => { dino.classList.remove('eat'); void dino.getBoundingClientRect(); dino.classList.add('eat') }
+    f.onsubmit = e => { e.preventDefault(); if (q.value.trim()) tell('open', { url: q.value }) }
+    f.append(icon(I.lens), q); const clock = el('time'), tick = () => { const n = new Date(), l = document.documentElement.lang; clock.replaceChildren(n.toLocaleTimeString(l, { hour: '2-digit', minute: '2-digit' }), el('small', '', day(n))) }
+    tick(); hero.append(face, clock, el('h1', '', d.private ? T.private_tab : T[hour < 5 ? 'hi_night' : hour < 12 ? 'hi_morning' : hour < 18 ? 'hi_day' : 'hi_evening']), f); main.append(hero)
+    if (d.private) { const p = el('p', '', T.private_about); p.style.margin = '26px auto'; return main.append(p) }
+    const open = p => e => tell('open', { url: p.url, new: e.metaKey || e.ctrlKey }), tiles = [...d.bookmarks, ...d.top.filter(p => !d.bookmarks.some(b => b.url === p.url))].slice(0, 14)
+    if (tiles.length) { const g = el('div', 'tiles'); for (const p of tiles) { const b = at('button', '', null, open(p)); b.title = p.url; b.append(pic(p.url), el('span', 'n', p.title || short(p.url))); g.append(b) } main.append(g) }
+    const pc = el('section', 'box pc'); pc.hidden = true; main.append(pc); computer(pc, tick)
+    const two = el('div', 'two'), a = el('section', 'box'), r = el('h2', 'robot')
+    r.append(icon(I.robot), T.s_ai); a.append(r, el('p', '', d.ai ? T.ai_card : T.ai_card_off), at('button', 'btn quiet', d.calls ? T.ai_card_log : T.ai_card_do, () => tell(d.calls ? 'panel' : 'settings')))
+    if (d.again.length) { const l = el('section', 'box'); l.append(el('h2', '', T.again)); for (const p of d.again) { const x = el('div', 'row'), k = el('a'); k.href = p.url; k.onclick = e => { e.preventDefault(); open(p)(e) }; k.append(el('b', '', p.title || short(p.url)), el('i', '', short(p.url))); x.append(pic(p.url), k); l.append(x) } two.append(l) }
+    two.append(a); main.append(two)
   },
+  ai(d) { main.append(el('h1', '', T.panel_title)); const n = el('p', '', T.panel_empty); n.id = 'none'; aiRows.clear(); aiBox.textContent = ''; main.append(n, aiBox); ai(d.log) },
   history: pages('history', true), bookmarks: pages('bookmarks'),
   downloads(d) {
     head()
-    if (!d.downloads.length) return main.append(el('p', '', T.empty_downloads))
+    if (!d.downloads.length) return empty(T.empty_downloads)
     for (const f of d.downloads) {
       const r = el('div', 'row'), t = el('div', 't')
       t.append(el('b', '', f.path.split(/[\\/]/).pop()), el('i', '', f.state === 'done' ? short(f.url) : T[f.state]))
       r.append(t)
-      if (f.state === 'done') r.append(el('button', 'btn quiet', T.open, () => send('file', { path: f.path })), el('button', 'btn quiet', T.reveal_do, () => send('reveal', { path: f.path })))
-      r.append(cross(() => send('forget', { what: 'downloads', url: f.path }))); main.append(r)
+      if (f.state === 'done') r.append(at('button', 'btn quiet', T.open, () => tell('file', { path: f.path })), at('button', 'btn quiet', T.reveal_do, () => tell('reveal', { path: f.path })))
+      r.append(cross(() => tell('forget', { what: 'downloads', url: f.path }))); main.append(r)
     }
   },
   flows(d) {
     head()
     const list = Object.entries(d.flows)
-    if (!list.length) main.append(el('p', '', T.empty_flows))
+    if (!list.length) empty(T.empty_flows)
     for (const [k, f] of list) {
       const box = el('section', 'flow'), h = el('header'), n = el('input'), need = holes(f.steps), args = {}, hs = el('div', 'holes')
-      n.value = k; n.setAttribute('aria-label', T.rename); n.onchange = () => send('rename', { url: k, to: n.value })
+      n.value = k; n.setAttribute('aria-label', T.rename); n.onchange = () => tell('rename', { url: k, to: n.value })
       for (const a of need) { const i = el('input'); i.placeholder = a; i.setAttribute('aria-label', a); if (/pass|parol/i.test(a)) i.type = 'password'; i.oninput = () => { args[a] = i.value }; hs.append(i) }
-      h.append(n, el('small', '', `${f.steps.length} ${T.steps}, ${f.runs} ${T.runs}`), el('button', 'btn', T.run, () => { const miss = need.findIndex(a => !args[a]); if (miss >= 0) return hs.children[miss].focus(); send('run', { url: k, args }) }), cross(() => send('forget', { what: 'flows', url: k })))
+      h.append(n, el('small', '', `${f.steps.length} ${T.steps}, ${f.runs} ${T.runs}`), at('button', 'btn', T.run, () => { const miss = need.findIndex(a => !args[a]); if (miss >= 0) return hs.children[miss].focus(); tell('run', { url: k, args }) }), cross(() => tell('forget', { what: 'flows', url: k })))
       box.append(h); if (need.length) box.append(hs)
       const s = el('details'); s.append(el('summary', '', T.steps), el('pre', '', f.steps.map(x => JSON.stringify(x)).join('\n'))); box.append(s); main.append(box)
     }
   },
   settings(d, m) {
     const s = d.settings, row = (k, input) => { const l = el('label', 'set'); l.append(el('span', '', T['s_' + k]), input); main.append(l) }
-    const pick = (key, opts) => { const x = el('select'); for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; o.selected = s[key] === v; x.append(o) } x.onchange = () => send('set', { key, value: x.value }); return x }
-    const tick = key => { const x = el('input'); x.type = 'checkbox'; x.checked = s[key]; x.onchange = () => send('set', { key, value: x.checked }); return x }
+    const pick = (key, opts) => { const x = el('select'); for (const [v, t] of opts) { const o = el('option', '', t); o.value = v; o.selected = s[key] === v; x.append(o) } x.onchange = () => tell('set', { key, value: x.value }); return x }
+    const tick = key => { const x = el('input'); x.type = 'checkbox'; x.checked = s[key]; x.onchange = () => tell('set', { key, value: x.checked }); return x }
     head()
     row('search', pick('search', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['bing', 'Bing'], ['yandex', 'Yandex']]))
     row('lang', pick('lang', [['', T.s_auto], ['uz', 'O‘zbekcha'], ['ru', 'Русский'], ['en', 'English']]))
-    const h = el('input'); h.type = 'text'; h.value = s.home; h.placeholder = T.s_home_ph; h.onchange = () => send('set', { key: 'home', value: h.value.trim() }); row('home', h)
-    row('restore', tick('restore')); row('sleep', tick('sleep'))
+    const h = el('input'); h.type = 'text'; h.value = s.home; h.placeholder = T.s_home_ph; h.onchange = () => tell('set', { key: 'home', value: h.value.trim() }); row('home', h)
+    row('restore', tick('restore')); row('sleep', tick('sleep')); row('shield', tick('shield')); row('updates', tick('updates'))
+    main.append(el('h2', '', T.s_look))
+    const press = (box, key, opts, draw) => { for (const [v, t] of opts) { const b = at('button', '', draw ? null : t, () => { s[key] = v; tell('set', { key, value: v }); look = [s.theme, s.color]; paint(...look); for (const x of box.children) x.setAttribute('aria-pressed', x === b) }); if (draw) { b.title = t; b.setAttribute('aria-label', t); b.style.setProperty('--sw', draw[v]) } b.setAttribute('aria-pressed', s[key] === v); box.append(b) } const l = el('div', 'set'); l.append(el('span', '', T['s_' + key]), box); main.append(l) }
+    press(el('div', 'seg'), 'theme', [['', T.s_auto_look], ['light', T.s_light], ['dark', T.s_dark]])
+    press(el('div', 'looks'), 'color', [['', T.c_green], ['blue', T.c_blue], ['violet', T.c_violet], ['clay', T.c_clay], ['stone', T.c_stone]], { '': '#1c8a59', blue: '#2f6fdb', violet: '#8a55d0', clay: '#d0642f', stone: '#5b6268' })
+    if (m.os !== 'android') row('vertical', tick('vertical'))
     main.append(el('h2', '', T.s_ai)); row('ai_on', tick('ai')); main.append(el('p', '', T.s_ai_about))
     const c = d.mcp
     if (c && m.os === 'android') code(T.s_phone, `adb forward tcp:7733 tcp:${c.port}\nDINO_ADDR=127.0.0.1:7733 DINO_TOKEN=${c.token} dino mcp`)
     else if (c) { const exe = /\s/.test(c.exe) ? `"${c.exe}"` : c.exe; code(T.s_claude, `claude mcp add --scope user dino -- ${exe} mcp`); code(T.s_other, JSON.stringify({ mcpServers: { dino: { command: c.exe, args: ['mcp'] } } }, null, 2)) }
     main.append(el('h2', '', T.s_data))
     let sure = false
-    const b = el('button', 'btn quiet', T.s_clear, () => { if (sure) { send('clear'); return } sure = true; b.textContent = T.s_clear_sure }); main.append(b)
+    const b = at('button', 'btn quiet', T.s_clear, () => { if (sure) { tell('clear'); return } sure = true; b.textContent = T.s_clear_sure }); main.append(b)
     main.append(el('h2', '', `Dino ${m.version}`), el('p', '', T.s_about))
   },
   error() {
     const q = new URLSearchParams(location.search), u = q.get('u') || ''
     main.className = 'err'; document.title = short(u)
-    main.append(el('h1', '', T.e_title), el('p', '', short(u)), el('p', '', q.get('why') || ''), el('button', 'btn', T.e_retry, () => send('open', { url: u })))
+    main.append(el('h1', '', T.e_title), el('p', '', short(u)), el('p', '', q.get('why') || ''), at('button', 'btn', T.e_retry, () => tell('open', { url: u })))
   }
 }
 
 // The browser may not know this page is open yet, so ask until it answers.
 let got = false
-const ask = () => { if (!got) { send('data'); setTimeout(ask, 150) } }
+const ask = () => { if (!got) { tell('data'); setTimeout(ask, 150) } }
 ask()
 </script></body></html>

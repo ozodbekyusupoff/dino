@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Dino</title><link rel="stylesheet" href="dino.css">
+<style>
+html,body{height:100%;overflow:hidden;user-select:none;-webkit-user-select:none;cursor:default;background:var(--back)}
+body{display:flex;flex-direction:column}
+#in{flex:1;overflow:auto;padding:8px;min-height:0}
+.new{display:flex;align-items:center;gap:8px;width:100%;height:36px;padding:0 10px;color:var(--soft);margin-top:4px}
+.new:hover{background:var(--hover)}
+.ai{background:var(--bar)!important;border-left:1px solid var(--line)}
+header{display:flex;align-items:center;gap:8px;padding:12px 8px 8px 16px}
+header h1{font-size:15px;margin:0;flex:1;font-weight:650}
+#act{display:flex;gap:8px;padding:12px;border-top:1px solid var(--line)}
+#act button{flex:1;height:38px;font-weight:600;background:var(--robotwash);color:var(--robot);display:flex;gap:8px;align-items:center;justify-content:center}
+#act.off button{background:var(--go);color:var(--on)}
+#none{padding:20px 12px;text-align:center;color:var(--soft)}
+#none div{width:120px;margin:0 auto 12px}
+</style></head><body>
+<script src="text.js"></script><script src="tabs.js"></script><script src="ai.js"></script>
+<script>
+'use strict'
+const isAi = location.hash === '#ai'
+let first = true
+const box = el('div', 'tabs list'), inn = el('div'); inn.id = 'in'
+if (isAi) {
+  document.body.className = 'ai'
+  const h = el('header'), t = el('h1'), x = el('button', 'b'), wipe = el('button', 'b'), n = el('div'), d = el('div'), act = el('div'), stop = el('button')
+  x.append(icon(I.x)); x.onclick = () => send('panel'); wipe.append(icon('M4 5.500h10M7 5.500V3.500h4v2M5.500 5.500l.7 9h5.600l.7-9')); wipe.onclick = () => { send('forgetlog'); aiWipe() }
+  h.append(t, wipe, x); n.id = 'none'; n.append(d, el('span')); alive(d); act.id = 'act'; act.append(stop); stop.onclick = () => send('pause')
+  inn.append(n, aiBox); document.body.append(h, inn, act)
+  window.state = s => { T = TEXT[s.lang]; look = [s.theme, s.color]; paint(...look); t.textContent = T.panel_title; n.lastChild.textContent = T.panel_empty; wipe.title = T.panel_wipe; wipe.setAttribute('aria-label', T.panel_wipe); x.setAttribute('aria-label', T.close_panel); act.className = s.paused ? 'off' : ''; stop.textContent = ''; stop.append(icon(s.paused ? I.play : I.pause), s.paused ? T.ai_resume : T.ai_stop) }
+} else {
+  const b = el('button', 'new'); b.append(icon(I.plus), el('span')); b.onclick = () => send('new')
+  box.setAttribute('role', 'tablist'); inn.append(box, b); document.body.append(inn)
+  handleTabs(box, () => false)
+  let clock = 0
+  window.state = s => { T = TEXT[s.lang]; look = [s.theme, s.color]; paint(...look); b.lastChild.textContent = T.new; drawTabs(box, s); clearTimeout(clock); if (s.tabs.some(t => t.robot)) clock = setTimeout(() => { for (const e of box.querySelectorAll('.robot')) e.classList.remove('robot') }, 4500) }
+}
+addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault() })
+keys()
+send('look')
+</script></body></html>

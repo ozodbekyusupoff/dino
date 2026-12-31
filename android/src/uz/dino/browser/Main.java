@@ -28,6 +28,7 @@ public class Main extends Activity {
     static native void post(String kind, int tab, String a, String b);
     static native void shotDone(long id, byte[] jpg);
     static native Object[] asset(String path);
+    static native boolean blocks(String url, String page);
 
     static final String HOME = "http://dino.localhost/";
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -49,11 +50,10 @@ public class Main extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(null);
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+        if (fresh) tidy(getDir("webview", 0).listFiles((d, n) -> n.startsWith("Profile ")));
+        fresh = false;
         root = new FrameLayout(this);
         stage = new FrameLayout(this);
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int back = dark ? 0xff1f2622 : 0xfff8faf8;
-        root.setBackgroundColor(back); getWindow().setStatusBarColor(back); getWindow().setNavigationBarColor(back);
         root.setOnApplyWindowInsetsListener((v, i) -> {
             if (full != null) { root.setPadding(0, 0, 0, 0); return i; }
             if (Build.VERSION.SDK_INT >= 30) { Insets s = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime()); root.setPadding(s.left, s.top, s.right, s.bottom); return WindowInsets.CONSUMED; }
@@ -69,10 +69,15 @@ public class Main extends Activity {
         corner = new View(this);
         root.addView(corner, new FrameLayout.LayoutParams(1, dp(56), Gravity.TOP | Gravity.END));
         setContentView(root);
-        if (Build.VERSION.SDK_INT >= 30 && !dark) { int l = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS; getWindow().getInsetsController().setSystemBarsAppearance(l, l); }
+        // The screen's fastest mode at this size: 90, 120 or 144 pictures a second where it can.
+        Display.Mode now = getWindowManager().getDefaultDisplay().getMode(), best = now;
+        for (Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes()) if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight() && m.getRefreshRate() > best.getRefreshRate()) best = m;
+        WindowManager.LayoutParams a = getWindow().getAttributes(); a.preferredDisplayModeId = best.getModeId(); getWindow().setAttributes(a);
+        theme("");
         bar.loadUrl(HOME + "bar");
         IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloaded, f, RECEIVER_EXPORTED); else registerReceiver(downloaded, f);
+        if (APART) for (String n : ProfileStore.getInstance().getAllProfileNames()) if (n.startsWith("private-")) try { ProfileStore.getInstance().deleteProfile(n); } catch (RuntimeException ignored) { } // Still in use after recreate().
         start(this, getFilesDir().getPath(), address(getIntent()));
     }
     static String address(Intent i) { return i != null && Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null && i.getData().getScheme() != null && i.getData().getScheme().startsWith("http") ? i.getDataString() : ""; }
@@ -80,7 +85,7 @@ public class Main extends Activity {
     final Runnable tick = new Runnable() { public void run() { post("tick", 0, "", ""); ui.postDelayed(this, 15000); } };
     @Override protected void onResume() { super.onResume(); ui.postDelayed(tick, 15000); }
     @Override protected void onPause() { super.onPause(); ui.removeCallbacks(tick); post("save", 0, "", ""); CookieManager.getInstance().flush(); }
-    @Override protected void onDestroy() { unregisterReceiver(downloaded); for (WebView v : tabs.values()) v.destroy(); bar.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { unregisterReceiver(downloaded); tabs.forEach((n, v) -> { wipe(v, n); v.destroy(); }); bar.destroy(); super.onDestroy(); }
     @SuppressWarnings("deprecation")
     @Override public void onBackPressed() {
         WebView v = tabs.get(shown);
@@ -96,6 +101,32 @@ public class Main extends Activity {
         Ipc(int tab) { this.tab = tab; }
         // Every frame can reach this, so the address is the page's own, never a frame's word.
         @JavascriptInterface public void postMessage(String s) { if (tab == 0) post("bar", 0, s, ""); else if (!made(tab, url, s)) post("page", tab, s, url); }
+    }
+    String look = "";
+    /** "light", "dark" or "" for the phone's own. */
+    void theme(String name) {
+        look = name;
+        boolean dark = name.isEmpty() ? (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES : name.equals("dark");
+        int back = dark ? 0xff18221c : 0xfffbfdfb, l = Build.VERSION.SDK_INT < 30 ? 0 : WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        root.setBackgroundColor(back); getWindow().setStatusBarColor(back); getWindow().setNavigationBarColor(back);
+        if (l != 0) getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : l, l);
+        else getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+    }
+    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); if (full == null) theme(look); }
+    final Set<Integer> secret = new HashSet<>();
+    static final boolean APART = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
+    /** A new name each time, so nothing left of an earlier private tab can be met again. */
+    final String apart = "private-" + System.currentTimeMillis() + "-";
+    /** A private tab keeps its cookies apart, also after its page process was lost. */
+    void own(WebView v, int tab) { if (secret.contains(tab) && APART) WebViewCompat.setProfile(v, apart + tab); }
+    static boolean fresh = true;
+    /** Folders of private tabs. If the app was killed, Android may not know them any more and would give one to a new private tab. Only before the first page. */
+    static void tidy(File[] list) { if (list != null) for (File f : list) { tidy(f.listFiles()); f.delete(); } }
+    /** Android deletes a profile only when it was not used since the start, so it is emptied now and deleted at the next start. */
+    void wipe(WebView v, int tab) {
+        if (!secret.remove(tab) || !APART) return;
+        androidx.webkit.Profile p = WebViewCompat.getProfile(v);
+        v.clearCache(true); p.getWebStorage().deleteAllData(); p.getCookieManager().removeAllCookies(null); p.getCookieManager().flush();
     }
     WebView make(int tab) {
         WebView v = new WebView(this);
@@ -120,10 +151,10 @@ public class Main extends Activity {
             }
             File to = free(URLUtil.guessFileName(url, disposition, mime));
             post("download", tab, url, to.getPath());
+            String c = (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ? WebViewCompat.getProfile(v).getCookieManager() : CookieManager.getInstance()).getCookie(url);
             storage(() -> { try {
                 DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url)).setMimeType(mime).addRequestHeader("User-Agent", ua)
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, to.getName());
-                String c = CookieManager.getInstance().getCookie(url);
                 if (c != null) r.addRequestHeader("Cookie", c);
                 files.put(to.getPath(), getSystemService(DownloadManager.class).enqueue(r));
             } catch (Exception e) { post("downloaded", 0, url, to.getPath()); } }, () -> post("downloaded", 0, url, to.getPath()));
@@ -178,6 +209,19 @@ public class Main extends Activity {
         }
     };
 
+    final Set<Integer> shielded = Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+    void shield(int tab, String on) { if (on.isEmpty()) shielded.remove(tab); else shielded.add(tab); }
+    /** The phone's state for the start page. Android tells no program how busy the processor is. */
+    String sys() {
+        try {
+            ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo(); getSystemService(ActivityManager.class).getMemoryInfo(m);
+            StatFs d = new StatFs(getFilesDir().getPath()); BatteryManager b = getSystemService(BatteryManager.class);
+            return new org.json.JSONObject().put("os", "Android " + Build.VERSION.RELEASE).put("chip", Build.MANUFACTURER + " " + Build.MODEL).put("cores", Runtime.getRuntime().availableProcessors())
+                .put("memory", new org.json.JSONArray().put(m.totalMem - m.availMem).put(m.totalMem)).put("disk", new org.json.JSONArray().put(d.getAvailableBytes()).put(d.getTotalBytes()))
+                .put("battery", b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging", b.isCharging()).toString();
+        } catch (Exception e) { return "{}"; }
+    }
+
     class Client extends WebViewClient {
         final int tab; final Ipc ipc; String agent, want, next; boolean dead;
         void flush(WebView v) { dead = false; String n = next; next = null; if (n != null) { want = null; v.loadUrl(n); } }
@@ -185,7 +229,7 @@ public class Main extends Activity {
         Client(int tab, Ipc ipc) { this.tab = tab; this.ipc = ipc; }
         @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
             Uri u = r.getUrl();
-            if (!"dino.localhost".equals(u.getHost())) return null;
+            if (!"dino.localhost".equals(u.getHost())) return tab != 0 && !r.isForMainFrame() && shielded.contains(tab) && blocks(u.toString(), ipc.url) ? new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0])) : null;
             Object[] a = asset(u.getPath());
             Map<String, String> h = new HashMap<>();
             h.put("Content-Security-Policy", (String) a[1]);
@@ -207,7 +251,7 @@ public class Main extends Activity {
             if (tab == 0) { recreate(); return true; }
             String u = v.getUrl(); // The page used too much memory; the rest of Dino goes on.
             ((ViewGroup) v.getParent()).removeView(v); v.destroy(); tabs.remove(tab);
-            WebView n = make(tab); if (agent != null) ((Client) n.getWebViewClient()).agent = agent; else if (scripts.get(tab) != null) script(n, scripts.get(tab));
+            WebView n = make(tab); own(n, tab); if (agent != null) ((Client) n.getWebViewClient()).agent = agent; else if (scripts.get(tab) != null) script(n, scripts.get(tab));
             tabs.put(tab, n); stage.addView(n, new FrameLayout.LayoutParams(-1, -1)); front(shown, ",");
             post("failed", tab, u == null ? "about:blank" : u, "The page stopped working");
             return true;
@@ -244,7 +288,7 @@ public class Main extends Activity {
         }
         @Override public void onHideCustomView() { unfull(); }
     }
-    void unfull() { if (full == null) return; root.removeView(full); full = null; if (fullDone != null) fullDone.onCustomViewHidden(); getWindow().getDecorView().setSystemUiVisibility(0); root.requestApplyInsets(); }
+    void unfull() { if (full == null) return; root.removeView(full); full = null; if (fullDone != null) fullDone.onCustomViewHidden(); getWindow().getDecorView().setSystemUiVisibility(0); theme(look); root.requestApplyInsets(); }
     /** First the site asks, then Android does if it has not yet. */
     void ask(String host, String what, List<String> need, Runnable yes, Runnable no) {
         new AlertDialog.Builder(this).setTitle(host).setMessage(what).setOnCancelListener(d -> no.run()).setNegativeButton(android.R.string.cancel, (d, w) -> no.run()).setPositiveButton(android.R.string.ok, (d, w) -> {
@@ -270,10 +314,10 @@ public class Main extends Activity {
     }
     void wake() { ui.post(Main::run); }
     void open(int tab, String url, String agent) {
-        boolean secret = tab < 0;
         int id = Math.abs(tab);
+        if (tab < 0) secret.add(id);
         WebView v = make(id);
-        if (secret && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(v, "private-" + id);
+        own(v, id);
         scripts.put(id, agent); script(v, agent);
         tabs.put(id, v); v.setVisibility(View.GONE);
         stage.addView(v, new FrameLayout.LayoutParams(-1, -1));
@@ -284,8 +328,8 @@ public class Main extends Activity {
         WebView v = tabs.remove(tab);
         scripts.remove(tab);
         if (v == null) return;
+        wipe(v, tab);
         stage.removeView(v); v.destroy();
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) ui.postDelayed(() -> { try { ProfileStore.getInstance().deleteProfile("private-" + tab); } catch (RuntimeException ignored) { } }, 1000);
     }
     void front(int tab, String awake) {
         shown = tab;

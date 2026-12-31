@@ -1,6 +1,6 @@
-use crate::{HOME, encode, internal, is_internal, random, shown, store::{self, Data, Download, Flow, Page}};
+use crate::{HOME, encode, internal, is_internal, random, shield, shown, store::{self, Data, Download, Flow, Group, Page}};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::PathBuf, sync::mpsc::Sender, time::{Duration, Instant}};
+use std::{collections::{HashMap, VecDeque}, path::PathBuf, sync::mpsc::Sender, time::{Duration, Instant}};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Nav { Back, Forward, Reload, Stop }
@@ -10,8 +10,20 @@ pub trait Shell {
     /// Makes the web view of a tab. `agent` must run in every document and frame before the page's scripts.
     fn open(&mut self, tab: u32, url: &str, private: bool, agent: &str);
     fn close(&mut self, tab: u32);
-    /// Shows one tab. Tabs in `awake` stay alive out of sight, all others are hidden.
-    fn front(&mut self, tab: u32, awake: &[u32]);
+    /// Shows one tab, or a pair side by side with `tab` as one of them. Tabs in `awake` stay alive out of sight, all others are hidden.
+    fn front(&mut self, tab: u32, pair: Option<(u32, u32)>, awake: &[u32]);
+    /// Room for the panels: width of the tab list on the left, of the AI panel on the right, and the height of the bar.
+    fn frame(&mut self, _left: u32, _right: u32, _top: u32) {}
+    /// Runs code in the bar and in the open panels.
+    fn all(&self, code: &str) { self.bar(code) }
+    /// Whether ads and trackers are kept out of a tab.
+    fn shield(&self, tab: u32, on: bool);
+    /// "light", "dark" or "" for the system's.
+    fn theme(&self, _name: &str) {}
+    /// The computer's state for the start page: {os, chip, cores, cpu, memory: [used, all], disk: [free, all], battery, charging}. Unknown things are left out.
+    fn sys(&self) -> Value { Value::Null }
+    /// A small menu at the pointer: (command, label), an empty command is a line.
+    fn pick(&self, items: &[(String, String)]);
     fn load(&mut self, tab: u32, url: &str);
     fn nav(&mut self, tab: u32, nav: Nav);
     fn can(&self, tab: u32) -> (bool, bool);
@@ -54,6 +66,8 @@ pub enum Msg {
     Downloaded(String, Option<PathBuf>, bool),
     Shot(u64, Result<(Vec<u8>, &'static str), String>),
     Command(String),
+    /// What an AI is doing, for its panel.
+    Ai(Value),
     Ask(Ask, Sender<Ev>),
     External(String),
     Tick,
@@ -67,20 +81,23 @@ pub enum Ev { Done(Value), Fail(String), Start(usize), Value(usize, Value), Step
 pub struct Tab {
     pub id: u32, pub url: String, pub title: String, icon: String, loading: bool, private: bool, asleep: bool, playing_dead: bool,
     used: Instant, agent_at: Option<Instant>, zoom: f64, nonce: String, name: String, why: String, left: String,
+    pin: bool, group: u32, reads: bool,
 }
 impl Tab { fn robot(&self, secs: u64) -> bool { self.agent_at.is_some_and(|t| t.elapsed() < Duration::from_secs(secs)) } }
 
 pub struct Browser<S: Shell> {
     pub shell: S, pub tabs: Vec<Tab>, pub front: u32, pub data: Data,
-    closed: Vec<String>, next: u32, calls: HashMap<u64, (u32, Sender<Ev>)>, navs: Vec<(u32, Sender<Ev>, bool)>,
+    /// Sites where a private tab does the opposite of the saved choice.
+    open: Vec<String>, closed: Vec<String>, next: u32, calls: HashMap<u64, (u32, Sender<Ev>)>, navs: Vec<(u32, Sender<Ev>, bool)>,
     paused: bool, rec: Option<(u32, Vec<Value>)>, lang: String, outside: Option<String>, changed: bool, os: &'static str, finding: String, ready: bool,
+    split: Option<(u32, u32)>, panel: bool, log: VecDeque<Value>,
 }
 
 /// Shortcuts the page's agent and the bar pass on. On macOS the menu bar already does it.
 #[cfg(target_os = "macos")]
 pub const KEYS: &str = r#"{"ctrl+tab":"next","ctrl+shift+tab":"prev"}"#;
 #[cfg(not(target_os = "macos"))]
-pub const KEYS: &str = r#"{"ctrl+t":"new","ctrl+shift+n":"private","ctrl+w":"close","ctrl+shift+t":"reopen","ctrl+l":"focus","alt+d":"focus","f6":"focus","ctrl+r":"reload","f5":"reload","ctrl+f":"find","ctrl+d":"bookmark","ctrl+h":"history","ctrl+shift+o":"bookmarks","ctrl+j":"downloads","ctrl+p":"print","ctrl+shift+i":"devtools","f12":"devtools","ctrl+tab":"next","ctrl+shift+tab":"prev","alt+arrowleft":"back","alt+arrowright":"forward","ctrl+=":"zoomin","ctrl+shift++":"zoomin","ctrl+-":"zoomout","ctrl+0":"zoom0","ctrl+1":"tab1","ctrl+2":"tab2","ctrl+3":"tab3","ctrl+4":"tab4","ctrl+5":"tab5","ctrl+6":"tab6","ctrl+7":"tab7","ctrl+8":"tab8","ctrl+9":"tab9"}"#;
+pub const KEYS: &str = r#"{"ctrl+t":"new","ctrl+shift+n":"private","ctrl+w":"close","ctrl+shift+t":"reopen","ctrl+l":"focus","ctrl+k":"palette","f9":"reader","alt+d":"focus","f6":"focus","ctrl+r":"reload","f5":"reload","ctrl+f":"find","ctrl+d":"bookmark","ctrl+h":"history","ctrl+shift+o":"bookmarks","ctrl+j":"downloads","ctrl+p":"print","ctrl+shift+i":"devtools","f12":"devtools","ctrl+tab":"next","ctrl+shift+tab":"prev","alt+arrowleft":"back","alt+arrowright":"forward","ctrl+=":"zoomin","ctrl+shift++":"zoomin","ctrl+-":"zoomout","ctrl+0":"zoom0","ctrl+1":"tab1","ctrl+2":"tab2","ctrl+3":"tab3","ctrl+4":"tab4","ctrl+5":"tab5","ctrl+6":"tab6","ctrl+7":"tab7","ctrl+8":"tab8","ctrl+9":"tab9"}"#;
 
 const TEXT: &str = include_str!("../ui/text.js");
 fn text(lang: &str, key: &str) -> String {
@@ -93,12 +110,15 @@ fn is_site(url: &str) -> bool { !is_internal(url) && url != "about:blank" }
 
 impl<S: Shell> Browser<S> {
     pub fn new(shell: S, data: Data, os: &'static str) -> Self {
-        Self { shell, tabs: vec![], front: 0, data, closed: vec![], next: 1, calls: HashMap::new(), navs: vec![], paused: false, rec: None, lang: "en".into(), outside: None, changed: true, os, finding: String::new(), ready: false }
+        Self { shell, tabs: vec![], front: 0, data, open: vec![], closed: vec![], next: 1, calls: HashMap::new(), navs: vec![], paused: false, rec: None, lang: "en".into(), outside: None, changed: true, os, finding: String::new(), ready: false, split: None, panel: false, log: VecDeque::new() }
     }
     /// Brings back the last session; its tabs load only when opened.
     pub fn start(&mut self, urls: &[String]) {
+        self.shell.theme(&self.data.settings.theme);
+        self.frame();
         if self.data.settings.restore {
-            for p in std::mem::take(&mut self.data.session) { let id = self.add(p.url, false, true); self.tab(id).unwrap().title = p.title; }
+            for p in std::mem::take(&mut self.data.session) { let id = self.add(p.url, false, true); let t = self.tab(id).unwrap(); t.title = p.title; t.pin = p.pin; t.group = p.group }
+            self.tidy();
             if let Some(t) = self.tabs.get(self.data.front.min(self.tabs.len().saturating_sub(1))) { let id = t.id; self.show(id) }
         }
         for u in urls { self.external(u) }
@@ -113,8 +133,8 @@ impl<S: Shell> Browser<S> {
         let id = self.next;
         self.next += 1;
         let at = self.tabs.iter().position(|t| t.id == self.front).map_or(self.tabs.len(), |i| if asleep { self.tabs.len() } else { i + 1 });
-        self.tabs.insert(at, Tab { id, title: String::new(), icon: String::new(), loading: false, private, asleep: true, playing_dead: false, used: Instant::now(), agent_at: None, zoom: 1.0, nonce: random(), name: format!("_{}", &random()[..12]), why: String::new(), left: String::new(), url });
-        if !asleep { self.wake(id) }
+        self.tabs.insert(at, Tab { id, title: String::new(), icon: String::new(), loading: false, private, asleep: true, playing_dead: false, used: Instant::now(), agent_at: None, zoom: 1.0, nonce: random(), name: format!("_{}", &random()[..12]), why: String::new(), left: String::new(), pin: false, group: 0, reads: false, url });
+        if !asleep { self.tidy(); self.wake(id) }
         self.changed = true;
         id
     }
@@ -127,6 +147,7 @@ impl<S: Shell> Browser<S> {
         let agent = include_str!("../ui/agent.js").replace("/*ARGS*/", &format!("\"{}\",\"{}\",\"{}\",{KEYS}", t.nonce, t.name, random()));
         let (url, private) = (t.url.clone(), t.private);
         self.shell.open(id, &url, private, &agent);
+        self.guard(id);
     }
     fn open_new(&mut self, private: bool) {
         let home = if private || self.data.settings.home.is_empty() { None } else { store::resolve(&self.data.settings.home, &self.data.settings.search) };
@@ -142,13 +163,36 @@ impl<S: Shell> Browser<S> {
         let title = t.title.clone();
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == self.front) { t.used = Instant::now() }
         self.front = id;
+        if let Some((a, b)) = self.pair() { self.wake(a); self.wake(b) }
         self.place();
         self.shell.title(&title);
         self.changed = true;
     }
     fn place(&mut self) {
         let awake: Vec<u32> = self.tabs.iter().filter(|t| t.id != self.front && !t.asleep && t.robot(60)).map(|t| t.id).collect();
-        self.shell.front(self.front, &awake);
+        self.shell.front(self.front, self.pair(), &awake);
+    }
+    /// The two tabs side by side, while one of them is in front.
+    fn pair(&self) -> Option<(u32, u32)> { self.split.filter(|p| p.0 == self.front || p.1 == self.front) }
+    fn frame(&mut self) {
+        if self.os == "android" { return }
+        let v = self.data.settings.vertical;
+        self.shell.frame(if v { 236 } else { 0 }, if self.panel { 340 } else { 0 }, if v { 50 } else { 88 });
+    }
+    fn shielded(&self, t: &Tab) -> bool { let h = shield::host(&t.url); self.data.settings.shield && self.data.open.contains(&h) == (t.private && self.open.contains(&h)) }
+    fn guard(&self, id: u32) { if let Some(t) = self.tabs.iter().find(|t| t.id == id) { self.shell.shield(id, self.shielded(t)) } }
+    /// Pinned tabs come first, and the tabs of a group stand together where its first one is.
+    fn tidy(&mut self) {
+        self.tabs.sort_by_key(|t| !t.pin);
+        let mut i = 0;
+        while i < self.tabs.len() {
+            let g = self.tabs[i].group;
+            i += 1;
+            if g == 0 { continue }
+            for j in i..self.tabs.len() { if self.tabs[j].group == g { let t = self.tabs.remove(j); self.tabs.insert(i, t); i += 1 } }
+        }
+        self.data.groups.retain(|g| self.tabs.iter().any(|t| t.group == g.id));
+        self.changed = true;
     }
     fn close(&mut self, id: u32) {
         let Some(i) = self.tabs.iter().position(|t| t.id == id) else { return };
@@ -156,10 +200,21 @@ impl<S: Shell> Browser<S> {
         if !t.asleep { self.shell.close(id) }
         if !t.private && !is_internal(&t.url) { self.closed.push(t.url) }
         self.gone(id, "the tab was closed");
+        if !self.tabs.iter().any(|t| t.private) { self.open.clear(); self.data.downloads.retain(|d| !d.private) }
+        if self.split.is_some_and(|p| p.0 == id || p.1 == id) { self.split = None; if self.front != id { self.place() } }
+        self.tidy();
         if self.rec.as_ref().is_some_and(|r| r.0 == id) { self.stop_rec() }
         self.changed = true;
         if self.tabs.is_empty() { return if self.os == "android" { self.open_new(false) } else { self.save(); self.shell.quit() } }
-        if self.front == id { let n = self.tabs[i.min(self.tabs.len() - 1)].id; self.show(n) }
+        if self.front == id { let n = self.tabs[i.min(self.tabs.len() - 1)].id; if let Some(g) = self.data.groups.iter_mut().find(|g| g.shut && self.tabs.iter().any(|t| t.id == n && t.group == g.id)) { g.shut = false } self.show(n) }
+    }
+    /// First steps out of the closing tabs, so none of them wakes up only to be closed.
+    fn close_all(&mut self, mut ids: Vec<u32>) {
+        if ids.contains(&self.front) {
+            let at = self.tabs.iter().position(|t| t.id == self.front).unwrap_or(0);
+            match self.tabs.iter().enumerate().filter(|(_, t)| !ids.contains(&t.id)).min_by_key(|(i, _)| i.abs_diff(at)).map(|(_, t)| t.id) { Some(n) => self.show(n), None => { let f = self.front; ids.sort_by_key(|i| *i == f) } }
+        }
+        for i in ids { self.close(i) }
     }
     /// Tells everyone waiting on a tab that nothing will come.
     fn gone(&mut self, id: u32, why: &str) {
@@ -178,7 +233,7 @@ impl<S: Shell> Browser<S> {
     fn save(&mut self) {
         let keep: Vec<&Tab> = self.tabs.iter().filter(|t| !t.private && t.url != internal("newtab")).collect();
         self.data.front = keep.iter().position(|t| t.id == self.front).unwrap_or(0);
-        self.data.session = keep.iter().map(|t| Page { url: t.url.clone(), title: t.title.clone(), ..Default::default() }).collect();
+        self.data.session = keep.iter().map(|t| Page { url: t.url.clone(), title: t.title.clone(), pin: t.pin, group: t.group, ..Default::default() }).collect();
         self.data.dirty = true;
         self.data.save();
     }
@@ -216,8 +271,9 @@ impl<S: Shell> Browser<S> {
                 let failed = url.starts_with(&internal("error?"));
                 if let Some(t) = self.tab(id) {
                     if !failed && !url.is_empty() { t.icon.clear(); t.url = url; t.playing_dead = false }
-                    t.loading = true;
+                    t.loading = true; t.reads = false;
                 }
+                self.guard(id);
                 self.changed = true;
             }
             Msg::Finished(id) => {
@@ -261,14 +317,16 @@ impl<S: Shell> Browser<S> {
                 // A page must not reach Dino's own pages or local files through a link.
                 if !(url.starts_with("http") || url.starts_with("blob:") || url.starts_with("about:")) || is_internal(&url) { return }
                 let robot = self.tab(from).is_some_and(|t| t.robot(5));
+                let group = self.tab(from).map_or(0, |t| t.group);
                 let id = self.add(url, private, false);
+                if group > 0 { self.tab(id).unwrap().group = group; self.tidy() }
                 if robot { self.tab(id).unwrap().agent_at = Some(Instant::now()); self.place() } else { self.show(id) }
             }
             Msg::Outside(id, url) => if id == self.front { self.outside = Some(url.clone()); self.toast("outside", url.split(':').next().unwrap_or(""), "outside", "") },
             Msg::Download(id, url, path) => {
                 if let Some(t) = self.tabs.iter().find(|t| t.id == id) { self.call(t, 0, &json!({ "op": "stay" })) }
                 self.toast("dl_start", &path.file_name().unwrap_or_default().to_string_lossy(), "", "");
-                self.data.downloads.push(Download { url, path: path.to_string_lossy().into(), time: store::now(), state: "going".into() });
+                self.data.downloads.push(Download { url, path: path.to_string_lossy().into(), time: store::now(), state: "going".into(), private: self.tabs.iter().any(|t| t.id == id && t.private) });
                 if self.data.downloads.len() > 200 { self.data.downloads.remove(0); }
                 self.data.dirty = true;
             }
@@ -283,29 +341,80 @@ impl<S: Shell> Browser<S> {
             Msg::Shot(id, r) => if let Some((_, tx)) = self.calls.remove(&id) { let _ = tx.send(match r { Ok((b, kind)) => Ev::Done(json!({ "data": base64(&b), "mime": kind })), Err(e) => Ev::Fail(e) }); },
             Msg::Ask(a, tx) => self.ask(a, tx),
             Msg::Tick => {
-                // Tabs nobody looked at for ten minutes are asked whether they can sleep.
+                // Tabs nobody looked at for a while are asked whether they can sleep. A private one would lose its sign-in.
                 if self.data.settings.sleep {
-                    for t in self.tabs.iter().filter(|t| t.id != self.front && !t.asleep && t.used.elapsed() > Duration::from_secs(600) && !t.robot(600) && t.url.starts_with("http")) { self.call(t, 0, &json!({ "op": "idle" })) }
+                    for t in self.tabs.iter().filter(|t| t.id != self.front && !t.asleep && !t.private && !self.pair().is_some_and(|p| p.0 == t.id || p.1 == t.id) && t.used.elapsed() > SLEEP && !t.robot(600) && t.url.starts_with("http")) { self.call(t, 0, &json!({ "op": "idle" })) }
                 }
                 if self.data.dirty { self.save() }
                 self.changed |= self.tabs.iter().any(|t| t.agent_at.is_some());
                 for t in &mut self.tabs { if t.agent_at.is_some_and(|a| a.elapsed() > Duration::from_secs(600)) { t.agent_at = None } }
             }
             Msg::Save => self.save(),
+            Msg::Ai(v) => {
+                // The end of a call completes its line.
+                match self.log.iter_mut().rev().find(|x| x["n"] == v["n"]) {
+                    Some(x) => { x["ms"] = v["ms"].clone(); if x["private"] != true { x["why"] = v["why"].clone() } else if !v["why"].is_null() { x["why"] = json!("…") } }
+                    None if v["tool"].is_null() => return, // The list was cleared during the call.
+                    None => { let mut v = v.clone(); if v["tab"].is_null() { v["tab"] = json!(self.front) } if self.tabs.iter().any(|t| t.private && json!(t.id) == v["tab"]) { v["text"] = json!(""); v["private"] = json!(true) } v["at"] = json!(store::now()); self.log.push_back(v); if self.log.len() > 200 { self.log.pop_front(); } }
+                }
+                if let Some(x) = self.log.iter().rev().find(|x| x["n"] == v["n"]) { self.ai(&json!([x])) }
+            }
         }
         if self.changed { self.changed = false; self.state() }
+    }
+
+    /// The AI panel is a panel on a computer and a page on a phone.
+    fn ai(&self, list: &Value) { self.panels(&format!("window.ai&&ai({list})")) }
+    /// Runs code wherever the AI list is shown: in the panel, and in the page phones use for it.
+    fn panels(&self, code: &str) {
+        if self.panel { self.shell.all(code) }
+        for t in self.tabs.iter().filter(|t| t.url == internal("ai") && !t.asleep) { self.shell.js(t.id, &format!("if(location.href.startsWith({HOME:?})){{{code}}}")) }
     }
 
     fn state(&self) {
         let Some(f) = self.tabs.iter().find(|t| t.id == self.front) else { return };
         let (back, forward) = if f.asleep { (false, false) } else { self.shell.can(f.id) };
         let url = if f.playing_dead { f.url.clone() } else { shown(&f.url) };
-        let tabs: Vec<Value> = self.tabs.iter().map(|t| json!({ "id": t.id, "title": t.title, "icon": t.icon, "loading": t.loading, "private": t.private, "asleep": t.asleep, "robot": t.robot(4), "url": shown(&t.url) })).collect();
-        self.shell.bar(&format!("window.state&&state({})", json!({ "tabs": tabs, "front": self.front, "url": url, "back": back, "forward": forward, "loading": f.loading, "private": f.private,
-            "saved": self.data.bookmarks.iter().any(|b| b.url == f.url), "secure": f.url.starts_with("https:"), "plain": f.url.starts_with("http:") && !is_internal(&f.url), "rec": self.rec.is_some(), "paused": self.paused, "zoom": (f.zoom * 100.0).round(), "os": self.os, "lang": self.lang })));
+        let tabs: Vec<Value> = self.tabs.iter().map(|t| json!({ "id": t.id, "title": t.title, "icon": t.icon, "loading": t.loading, "private": t.private, "asleep": t.asleep, "robot": t.robot(4), "url": shown(&t.url), "pin": t.pin, "group": t.group })).collect();
+        let host = shield::host(&f.url);
+        let s = &self.data.settings;
+        self.shell.all(&format!("window.state&&state({})", json!({ "tabs": tabs, "front": self.front, "url": url, "back": back, "forward": forward, "loading": f.loading, "private": f.private,
+            "saved": self.data.bookmarks.iter().any(|b| b.url == f.url), "secure": f.url.starts_with("https:"), "plain": f.url.starts_with("http:") && !is_internal(&f.url), "rec": self.rec.is_some(), "paused": self.paused, "zoom": (f.zoom * 100.0).round(), "os": self.os, "lang": self.lang,
+            "groups": self.data.groups, "pair": self.pair(), "panel": self.panel, "vertical": s.vertical, "reads": f.reads, "theme": s.theme, "color": s.color,
+            "shield": if !s.shield || host.is_empty() || is_internal(&f.url) { Value::Null } else { json!(self.shielded(f)) } })));
+    }
+
+    /// Commands of the small menus: "@12:pin", "@3:g_shut".
+    fn picked(&mut self, id: u32, c: &str) {
+        let Some((c, arg)) = Some(c.split_once('=').unwrap_or((c, ""))) else { return };
+        match c {
+            "pin" => { if let Some(t) = self.tab(id) { t.pin = !t.pin; if t.pin { t.group = 0 } } self.tidy() }
+            "g_new" => {
+                let g = self.data.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
+                self.data.groups.push(Group { id: g, color: (g - 1) % 6, ..Default::default() });
+                if let Some(t) = self.tab(id) { t.group = g; t.pin = false }
+                self.tidy();
+                self.state();
+                self.changed = false;
+                self.shell.all(&format!("window.nameGroup&&nameGroup({g})"));
+            }
+            "g_add" => { if let (Some(t), Ok(g)) = (self.tab(id), arg.parse()) { t.group = g; t.pin = false } self.tidy() }
+            "g_out" => { if let Some(t) = self.tab(id) { t.group = 0 } self.tidy() }
+            "g_shut" => { if let Some(g) = self.data.groups.iter_mut().find(|g| g.id == id) { g.shut = !g.shut } self.changed = true }
+            "g_color" => { if let Some(g) = self.data.groups.iter_mut().find(|g| g.id == id) { g.color = (g.color + 1) % 6 } self.changed = true }
+            "g_name" => self.shell.all(&format!("window.nameGroup&&nameGroup({id})")),
+            "g_free" => { for t in self.tabs.iter_mut().filter(|t| t.group == id) { t.group = 0 } self.tidy() }
+            "g_close" => { let l = self.tabs.iter().filter(|t| t.group == id).map(|t| t.id).collect(); self.close_all(l) }
+            "split" => if id != self.front && self.tabs.iter().any(|t| t.id == id) { self.split = Some((self.front, id)); self.show(self.front) },
+            "unsplit" => { self.split = None; self.place(); self.changed = true }
+            "dup" => if let Some(u) = self.tab(id).map(|t| t.url.clone()) { let (p, g) = self.tab(id).map_or((false, 0), |t| (t.private, t.group)); let n = self.add(u, p, false); self.tab(n).unwrap().group = g; self.tidy(); self.show(n) },
+            _ => self.command(c, &json!({ "tab": id })),
+        }
+        self.data.dirty = true;
     }
 
     fn command(&mut self, c: &str, v: &Value) {
+        if let Some((id, c)) = c.strip_prefix('@').and_then(|r| r.split_once(':')) { if let Ok(id) = id.parse() { self.picked(id, c) } return }
         let id = v["tab"].as_u64().map_or(self.front, |x| x as u32);
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
         match c {
@@ -316,15 +425,16 @@ impl<S: Shell> Browser<S> {
                 let lang = self.lang.clone();
                 self.shell.menu(&|k| text(&lang, k), false);
                 self.changed = true;
+                if self.data.settings.updates && store::now().saturating_sub(self.data.asked) > 86400 { self.shell.bar("window.newest&&newest()") }
             }
             "menu" => { let lang = self.lang.clone(); self.shell.menu(&|k| text(&lang, k), true) }
             "new" => self.open_new(false),
             "private" => self.open_new(true),
             "close" => self.close(id),
-            "others" => for t in self.tabs.iter().map(|t| t.id).filter(|t| *t != id).collect::<Vec<_>>() { self.close(t) },
+            "others" => { self.show(id); let l = self.tabs.iter().map(|t| t.id).filter(|t| *t != id).collect(); self.close_all(l) }
             "reopen" => if let Some(u) = self.closed.pop() { let id = self.add(u, false, false); self.show(id) },
             "show" => self.show(id),
-            "move" => if let Some(i) = self.tabs.iter().position(|t| t.id == id) { let t = self.tabs.remove(i); let to = (v["to"].as_u64().unwrap_or(0) as usize).min(self.tabs.len()); self.tabs.insert(to, t); self.changed = true },
+            "move" => if let Some(i) = self.tabs.iter().position(|t| t.id == id) { let t = self.tabs.remove(i); let to = (v["to"].as_u64().unwrap_or(0) as usize).min(self.tabs.len()); self.tabs.insert(to, t); self.tidy() },
             "next" | "prev" => if let Some(i) = self.tabs.iter().position(|t| t.id == self.front) { let n = self.tabs.len(); let id = self.tabs[(i + if c == "next" { 1 } else { n - 1 }) % n].id; self.show(id) },
             "go" => if let Some(u) = store::resolve(&s("text"), &self.data.settings.search) { self.load(self.front, u); self.shell.focus(false) },
             "reload" if self.tabs.iter().any(|t| t.id == id && t.playing_dead) => { let u = self.tab(id).unwrap().url.clone(); self.load(id, u) }
@@ -332,7 +442,12 @@ impl<S: Shell> Browser<S> {
             "home" => { let u = internal("newtab"); self.load(self.front, u) }
             "focus" => { self.shell.focus(true); self.shell.bar("focusUrl()") }
             "blur" => self.shell.focus(false),
-            "suggest" => { let list = self.data.suggest(&s("text")); self.shell.bar(&format!("suggestions({})", json!([s("text"), list]))) }
+            "suggest" => {
+                let t = s("text").to_lowercase();
+                let words: Vec<&str> = t.split_whitespace().collect();
+                let mut list: Vec<Value> = self.tabs.iter().filter(|x| x.id != self.front && !words.is_empty() && !is_internal(&x.url)).filter(|x| { let y = format!("{} {}", x.url, x.title).to_lowercase(); words.iter().all(|w| y.contains(w)) }).take(3).map(|x| json!({ "url": x.url, "title": x.title, "tab": x.id })).collect();
+                list.extend(self.data.suggest(&t));
+                self.shell.bar(&format!("suggestions({})", json!([s("text"), list]))) }
             "grow" => self.shell.grow(v["h"].as_u64().unwrap_or(0).min(4000) as u32),
             "drag" => self.shell.drag(),
             "bookmark" => {
@@ -341,18 +456,66 @@ impl<S: Shell> Browser<S> {
                 if url.starts_with("http") || url.starts_with("file") {
                     let had = self.data.bookmarks.len();
                     self.data.bookmarks.retain(|b| b.url != url);
-                    if self.data.bookmarks.len() == had { self.data.bookmarks.push(Page { url, title, time: store::now(), count: 0 }) }
+                    if self.data.bookmarks.len() == had { self.data.bookmarks.push(Page { url, title, time: store::now(), ..Default::default() }) }
                     self.data.dirty = true;
                     self.changed = true;
                 }
             }
-            "find" if v.is_null() => { self.shell.focus(true); self.shell.bar("openFind()") }
+            "find" if v["text"].is_null() => { self.shell.focus(true); self.shell.bar("openFind()") }
             "find" => { self.finding = s("text"); let back = v["back"] == true; self.shell.js(self.front, &format!("window.find({},false,{back},true)", json!(self.finding))) }
             "zoomin" | "zoomout" | "zoom0" => if let Some(t) = self.tab(self.front) { t.zoom = match c { "zoomin" => (t.zoom + 0.1).min(4.0), "zoomout" => (t.zoom - 0.1).max(0.3), _ => 1.0 }; let z = t.zoom; self.shell.zoom(self.front, z); self.changed = true },
             "print" => self.shell.print(self.front),
             "devtools" => self.shell.devtools(self.front),
             "history" | "bookmarks" | "downloads" | "settings" | "flows" => self.page(c),
-            "pause" => { self.paused = !self.paused; if self.paused { let ids: Vec<u64> = self.calls.keys().copied().collect(); for i in ids { if let Some((_, tx)) = self.calls.remove(&i) { let _ = tx.send(Ev::Fail(PAUSED.into())); } } } self.changed = true }
+            "look" => { self.changed = true; self.ai(&json!(self.log)) }
+            "forgetlog" => self.log.clear(),
+            "tabmenu" => {
+                let Some(t) = self.tabs.iter().find(|t| t.id == id) else { return };
+                let l = |k: &str| text(&self.lang, k);
+                let mut m = vec![(if t.pin { "unpin" } else { "pin" }, "pin".to_string(), String::new())];
+                m.push(("", String::new(), String::new()));
+                m.push(("g_new", "g_new".into(), String::new()));
+                for g in self.data.groups.iter().filter(|g| g.id != t.group) { m.push(("g_add", format!("g_add={}", g.id), if g.name.is_empty() { format!("{} {}", l("group"), g.id) } else { g.name.clone() })) }
+                if t.group > 0 { m.push(("g_out", "g_out".into(), String::new())) }
+                m.push(("", String::new(), String::new()));
+                if self.os != "android" { if self.pair().is_some_and(|p| p.0 == id || p.1 == id) { m.push(("unsplit", "unsplit".into(), String::new())) } else if id != self.front { m.push(("split", "split".into(), String::new())) } }
+                m.push(("dup", "dup".into(), String::new()));
+                m.push(("", String::new(), String::new()));
+                m.push(("others", "others".into(), String::new()));
+                m.push(("close", "close".into(), String::new()));
+                let items: Vec<(String, String)> = m.iter().map(|(k, c, more)| if k.is_empty() { Default::default() } else { (format!("@{id}:{c}"), format!("{}{}{more}", l(k), if more.is_empty() { "" } else { " " })) }).collect();
+                self.shell.pick(&items);
+            }
+            "groupmenu" => {
+                let g = v["group"].as_u64().unwrap_or(0);
+                let items: Vec<(String, String)> = ["g_name", "g_color", "g_free", "", "g_close"].iter().map(|k| if k.is_empty() { Default::default() } else { (format!("@{g}:{k}"), text(&self.lang, k)) }).collect();
+                self.shell.pick(&items);
+            }
+            "named" => { let (g, n) = (v["group"].as_u64().unwrap_or(0) as u32, s("name")); if let Some(g) = self.data.groups.iter_mut().find(|x| x.id == g) { g.name = n.trim().chars().take(40).collect() } self.data.dirty = true; self.changed = true }
+            // The palette has no tab to split with, so it takes the next one.
+            "split" => if self.pair().is_some() { self.picked(self.front, "unsplit") } else if let Some(o) = self.tabs.iter().position(|t| t.id == self.front).and_then(|i| self.tabs.get(i + 1).or(if i > 0 { self.tabs.get(i - 1) } else { None })).map(|t| t.id) { self.picked(o, "split") } else { let f = self.front; let id = self.add(internal("newtab"), false, false); self.split = Some((f, id)); self.show(id) },
+            "vertical" => { self.data.settings.vertical = !self.data.settings.vertical; self.data.dirty = true; self.frame(); self.changed = true }
+            "panel" => if self.os == "android" { self.page("ai") } else { self.panel = !self.panel; self.frame(); self.changed = true },
+            "palette" => { self.shell.focus(true); self.shell.bar("openPalette()") }
+            "reader" => { let dark = &self.data.settings.theme; if self.tabs.iter().any(|t| t.id == self.front && t.url.starts_with("http")) { self.shell.js(self.front, &include_str!("../ui/reader.js").replace("/*ARGS*/", &json!([dark, text(&self.lang, "close"), text(&self.lang, "no_text")]).to_string())) } }
+            "shield" => {
+                let u = self.tab(self.front).map(|t| t.url.clone()).unwrap_or_default();
+                let h = shield::host(&u);
+                if h.is_empty() || !self.data.settings.shield { return }
+                // What is switched in a private tab is forgotten with the last of them.
+                let open = if self.tab(self.front).is_some_and(|t| t.private) { &mut self.open } else { &mut self.data.open };
+                let had = open.len();
+                open.retain(|x| *x != h);
+                if open.len() == had { open.push(h) }
+                self.data.dirty = true;
+                for id in self.tabs.iter().filter(|t| !t.asleep).map(|t| t.id).collect::<Vec<_>>() { self.guard(id) }
+                self.shell.nav(self.front, Nav::Reload);
+                self.changed = true;
+            }
+            // The bar has asked for the newest version: the answer is only a number.
+            "newest" => { let n = s("version"); let v = |s: &str| s.split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>(); self.data.asked = store::now(); self.data.dirty = true; if v(&n) > v(env!("CARGO_PKG_VERSION")) { self.toast("newer", &n, "getnew", "") } }
+            "getnew" => { let id = self.add("https://dinobrowser.web.app/#download".into(), false, false); self.show(id) }
+            "pause" => { self.paused = !self.paused; if self.paused { let ids: Vec<u64> = self.calls.keys().copied().collect(); for i in ids { if let Some((_, tx)) = self.calls.remove(&i) { let _ = tx.send(Ev::Fail(PAUSED.into())); } } for t in self.tabs.iter().filter(|t| !t.asleep) { self.call(t, 0, &json!({ "op": "halt" })) } } self.changed = true }
             "record" => if self.rec.is_some() { self.stop_rec() } else {
                 let Some(t) = self.tabs.iter().find(|t| t.id == self.front) else { return };
                 if !t.url.starts_with("http") || is_internal(&t.url) { return self.toast("rec_where", "", "", "") }
@@ -401,9 +564,12 @@ impl<S: Shell> Browser<S> {
             }
             // The page only hints; the address itself comes from the web view.
             "url" => if let Some(u) = self.shell.url(id) { let t = self.tab(id).unwrap(); if t.url != u && !u.is_empty() { t.url = u.clone(); let (title, private) = (t.title.clone(), t.private); if !private && u.starts_with("http") { self.data.visit(&u, &title) } self.changed = true } },
-            "icon" => { let u = v["u"].as_str().unwrap_or(""); if (u.starts_with("http") || u.starts_with("data:image/")) && u.len() < 20000 { t.icon = u.into(); self.changed = true } }
+            "icon" => { let u = v["u"].as_str().unwrap_or(""); if (u.starts_with("http") || u.starts_with("data:image/")) && u.len() < 20000 && (!t.private || u.starts_with("data:")) { t.icon = u.into(); let (h, private) = (shield::host(&t.url), t.private); if !private && u.len() < 500 && !h.is_empty() { if self.data.icons.len() > 1000 { self.data.icons.clear() } self.data.icons.insert(h, u.into()); } self.changed = true } }
+            "text" => { t.reads = true; self.changed |= id == front }
+            // A press in the other half of a split.
+            "touch" => if id != front && self.pair().is_some_and(|p| p.0 == id || p.1 == id) { self.show(id) },
             "key" => if let Some(k) = v["k"].as_str() { let k = k.to_string(); self.command(&k, &Value::Null) },
-            "idle" => if v["ok"] == true && id != front && t.used.elapsed() > Duration::from_secs(600) { t.asleep = true; self.shell.close(id); self.changed = true },
+            "idle" => if v["ok"] == true && id != front && t.used.elapsed() > SLEEP { t.asleep = true; self.shell.close(id); self.changed = true },
             "rec" => if let Some((tab, steps)) = &mut self.rec && *tab == id && steps.len() < 500 {
                 let s = &v["s"];
                 if let (Some(a), Some(b)) = (s["fill"].as_object(), steps.last_mut().and_then(|x| x.get_mut("fill")).and_then(Value::as_object_mut)) { for (k, x) in a { b.insert(k.clone(), x.clone()); } } else { steps.push(s.clone()) }
@@ -417,16 +583,24 @@ impl<S: Shell> Browser<S> {
         let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
         match cmd {
             "data" => {}
+            "sys" => {
+                let mut v = self.shell.sys();
+                v["tabs"] = json!([self.tabs.len(), self.tabs.iter().filter(|t| t.asleep).count()]);
+                self.shell.js(id, &format!("if(location.href.startsWith({HOME:?})&&window.sys)sys({v})"));
+                return;
+            }
             "open" => { let u = s("url"); if let Some(u) = store::resolve(&u, &self.data.settings.search) { if v["new"] == true { let i = self.add(u, false, false); self.show(i) } else { self.load(id, u) } } return }
             "forget" => { let u = s("url"); match s("what").as_str() { "history" => self.data.history.retain(|p| p.url != u), "bookmarks" => self.data.bookmarks.retain(|p| p.url != u), "downloads" => self.data.downloads.retain(|d| d.path != u), "flows" => { self.data.flows.remove(&u); } _ => {} } self.data.dirty = true }
-            "clear" => { self.data.history.clear(); self.data.downloads.clear(); self.closed.clear(); self.shell.clear(); self.data.dirty = true; self.save() }
+            "clear" => { self.data.history.clear(); self.data.downloads.clear(); self.closed.clear(); self.data.icons.clear(); self.log.clear(); self.panels("typeof aiWipe==='function'&&aiWipe()"); self.shell.clear(); self.data.dirty = true; self.save() }
             "set" => {
                 let x = &mut self.data.settings;
-                match s("key").as_str() { "search" => x.search = s("value"), "lang" => x.lang = s("value"), "home" => x.home = s("value"), "restore" => x.restore = v["value"] == true, "sleep" => x.sleep = v["value"] == true, "ai" => x.ai = v["value"] == true, _ => {} }
+                match s("key").as_str() { "search" => x.search = s("value"), "lang" => x.lang = s("value"), "home" => x.home = s("value"), "restore" => x.restore = v["value"] == true, "sleep" => x.sleep = v["value"] == true, "updates" => x.updates = v["value"] == true, "shield" => x.shield = v["value"] == true, "vertical" => x.vertical = v["value"] == true, "theme" => x.theme = s("value"), "color" => x.color = s("value"), "ai" => x.ai = v["value"] == true, _ => {} }
                 self.data.dirty = true;
                 self.save();
+                match s("key").as_str() { "theme" => { let t = self.data.settings.theme.clone(); self.shell.theme(&t) } "vertical" => self.frame(), "shield" => for t in self.tabs.iter().filter(|t| !t.asleep) { self.guard(t.id) }, _ => {} }
                 self.shell.bar("hi()");
             }
+            "panel" | "settings" => return self.command(cmd, &Value::Null),
             "file" => return self.command("openfile", &json!({ "arg": s("path") })),
             "reveal" => return self.command("reveal", &json!({ "arg": s("path") })),
             "rename" => { if let (Some(f), n) = (self.data.flows.remove(&s("url")), s("to")) { self.data.flows.insert(if n.trim().is_empty() { s("url") } else { n.trim().into() }, f); self.data.dirty = true } }
@@ -437,7 +611,6 @@ impl<S: Shell> Browser<S> {
                 crate::mcp::run_flow(i, name, args);
                 return;
             }
-            "command" => return self.command(&s("name"), &Value::Null),
             _ => return,
         }
         let Some(t) = self.tabs.iter().find(|t| t.id == id) else { return };
@@ -448,12 +621,14 @@ impl<S: Shell> Browser<S> {
             "bookmarks" => json!({ "bookmarks": newest(&d.bookmarks, 5000) }),
             "downloads" => json!({ "downloads": d.downloads.iter().rev().collect::<Vec<_>>() }),
             "flows" => json!({ "flows": d.flows }),
+            "ai" => json!({ "log": self.log }),
             "settings" => json!({ "settings": d.settings, "mcp": crate::mcp::how() }),
             _ => { let mut h: Vec<&Page> = d.history.iter().collect(); h.sort_by_key(|p| std::cmp::Reverse(p.count)); let mut seen = std::collections::HashSet::new(); h.retain(|p| seen.insert(url::Url::parse(&p.url).ok().and_then(|u| u.host_str().map(String::from)))); h.truncate(8);
-                json!({ "top": if t.private { vec![] } else { h }, "bookmarks": if t.private { json!([]) } else { newest(&d.bookmarks, 8) }, "private": t.private }) }
+                let again: Vec<Value> = if t.private { vec![] } else { d.history.iter().rev().filter(|p| !h.iter().any(|x| x.url == p.url)).take(4).map(|p| json!({ "url": p.url, "title": p.title, "time": p.time })).collect() };
+                json!({ "top": if t.private { vec![] } else { h }, "bookmarks": if t.private { json!([]) } else { newest(&d.bookmarks, 8) }, "private": t.private, "again": again, "ai": d.settings.ai, "calls": self.log.len(), "shield": d.settings.shield, "icons": if t.private { json!({}) } else { json!(d.icons) } }) }
         };
         // Checked again inside the page: it may have moved on by the time this arrives.
-        self.shell.js(id, &format!("if(location.href.startsWith({HOME:?}))show({})", json!({ "lang": self.lang, "os": self.os, "version": env!("CARGO_PKG_VERSION"), "data": out })));
+        self.shell.js(id, &format!("if(location.href.startsWith({HOME:?}))show({})", json!({ "lang": self.lang, "os": self.os, "theme": self.data.settings.theme, "color": self.data.settings.color, "version": env!("CARGO_PKG_VERSION"), "data": out })));
     }
 
     fn ask(&mut self, a: Ask, tx: Sender<Ev>) {
@@ -483,6 +658,15 @@ impl<S: Shell> Browser<S> {
                 let same = self.tabs.iter().any(|t| t.id == id && url.contains('#') && !t.asleep && t.url.split('#').next() == url.split('#').next());
                 self.tab(id).unwrap().agent_at = Some(Instant::now());
                 if same { ok(Value::Null) } else { self.navs.push((id, tx, is_site(&url))) }
+                self.load(id, url);
+                self.place();
+            }
+            // Reloading an error page would only show the error again, and a sleeping tab has no page.
+            Ask::Nav(id, Nav::Reload) if self.tabs.iter().any(|t| t.id == id && (t.asleep || t.playing_dead)) => {
+                let t = self.tab(id).unwrap();
+                t.agent_at = Some(Instant::now());
+                let url = t.url.clone();
+                self.navs.push((id, tx, is_site(&url)));
                 self.load(id, url);
                 self.place();
             }
@@ -518,6 +702,8 @@ impl<S: Shell> Browser<S> {
         }
     }
 }
+/// How long a tab may lie unused before it is put to sleep.
+const SLEEP: Duration = Duration::from_secs(300);
 pub const PAUSED: &str = "the person paused AI control in Dino; ask them to press the robot button";
 
 pub fn base64(b: &[u8]) -> String {

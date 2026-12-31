@@ -2,6 +2,7 @@
 //! `Shell` is the thin native part (windows and web views), `mcp` lets an AI in.
 pub mod browser;
 pub mod mcp;
+pub mod shield;
 pub mod store;
 #[cfg(target_os = "android")]
 mod android;
@@ -26,12 +27,15 @@ pub fn asset(path: &str) -> (&'static str, &'static [u8]) {
     match path.trim_start_matches('/').split(['?', '#']).next().unwrap_or("") {
         "bar" => ("text/html; charset=utf-8", include_bytes!("../ui/bar.html")),
         "text.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/text.js")),
+        "side" => ("text/html; charset=utf-8", include_bytes!("../ui/side.html")),
+        "tabs.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/tabs.js")),
+        "ai.js" => ("text/javascript; charset=utf-8", include_bytes!("../ui/ai.js")),
         "dino.css" => ("text/css; charset=utf-8", include_bytes!("../ui/dino.css")),
         "dino.svg" => ("image/svg+xml", include_bytes!("../ui/dino.svg")),
         _ => ("text/html; charset=utf-8", include_bytes!("../ui/pages.html")),
     }
 }
-pub const CSP: &str = "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data: http: https:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+pub const CSP: &str = "default-src 'none'; script-src 'unsafe-inline' 'self'; style-src 'unsafe-inline' 'self'; img-src 'self' data: http: https:; connect-src https://dinobrowser.web.app; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 
 pub fn random() -> String {
     let mut b = [0u8; 16];

@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "dino"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "block2",
  "cairo-rs",
@@ -333,6 +333,7 @@ dependencies = [
  "getrandom",
  "gtk",
  "jni",
+ "libc",
  "muda",
  "objc2",
  "objc2-app-kit",
