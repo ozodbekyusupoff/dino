@@ -87,7 +87,8 @@ impl Tab { fn robot(&self, secs: u64) -> bool { self.agent_at.is_some_and(|t| t.
 
 pub struct Browser<S: Shell> {
     pub shell: S, pub tabs: Vec<Tab>, pub front: u32, pub data: Data,
-    closed: Vec<String>, next: u32, calls: HashMap<u64, (u32, Sender<Ev>)>, navs: Vec<(u32, Sender<Ev>, bool)>,
+    /// Sites whose ads were allowed in a private tab.
+    open: Vec<String>, closed: Vec<String>, next: u32, calls: HashMap<u64, (u32, Sender<Ev>)>, navs: Vec<(u32, Sender<Ev>, bool)>,
     paused: bool, rec: Option<(u32, Vec<Value>)>, lang: String, outside: Option<String>, changed: bool, os: &'static str, finding: String, ready: bool,
     split: Option<(u32, u32)>, panel: bool, log: VecDeque<Value>,
 }
@@ -109,7 +110,7 @@ fn is_site(url: &str) -> bool { !is_internal(url) && url != "about:blank" }
 
 impl<S: Shell> Browser<S> {
     pub fn new(shell: S, data: Data, os: &'static str) -> Self {
-        Self { shell, tabs: vec![], front: 0, data, closed: vec![], next: 1, calls: HashMap::new(), navs: vec![], paused: false, rec: None, lang: "en".into(), outside: None, changed: true, os, finding: String::new(), ready: false, split: None, panel: false, log: VecDeque::new() }
+        Self { shell, tabs: vec![], front: 0, data, open: vec![], closed: vec![], next: 1, calls: HashMap::new(), navs: vec![], paused: false, rec: None, lang: "en".into(), outside: None, changed: true, os, finding: String::new(), ready: false, split: None, panel: false, log: VecDeque::new() }
     }
     /// Brings back the last session; its tabs load only when opened.
     pub fn start(&mut self, urls: &[String]) {
@@ -133,7 +134,7 @@ impl<S: Shell> Browser<S> {
         self.next += 1;
         let at = self.tabs.iter().position(|t| t.id == self.front).map_or(self.tabs.len(), |i| if asleep { self.tabs.len() } else { i + 1 });
         self.tabs.insert(at, Tab { id, title: String::new(), icon: String::new(), loading: false, private, asleep: true, playing_dead: false, used: Instant::now(), agent_at: None, zoom: 1.0, nonce: random(), name: format!("_{}", &random()[..12]), why: String::new(), left: String::new(), pin: false, group: 0, reads: false, url });
-        if !asleep { self.wake(id) }
+        if !asleep { self.tidy(); self.wake(id) }
         self.changed = true;
         id
     }
@@ -178,8 +179,8 @@ impl<S: Shell> Browser<S> {
         let v = self.data.settings.vertical;
         self.shell.frame(if v { 236 } else { 0 }, if self.panel { 340 } else { 0 }, if v { 50 } else { 88 });
     }
-    fn shielded(&self, url: &str) -> bool { self.data.settings.shield && !self.data.open.contains(&shield::host(url)) }
-    fn guard(&self, id: u32) { if let Some(t) = self.tabs.iter().find(|t| t.id == id) { self.shell.shield(id, self.shielded(&t.url)) } }
+    fn shielded(&self, t: &Tab) -> bool { let h = shield::host(&t.url); self.data.settings.shield && !self.data.open.contains(&h) && !(t.private && self.open.contains(&h)) }
+    fn guard(&self, id: u32) { if let Some(t) = self.tabs.iter().find(|t| t.id == id) { self.shell.shield(id, self.shielded(t)) } }
     /// Pinned tabs come first, and the tabs of a group stand together where its first one is.
     fn tidy(&mut self) {
         self.tabs.sort_by_key(|t| !t.pin);
@@ -199,12 +200,21 @@ impl<S: Shell> Browser<S> {
         if !t.asleep { self.shell.close(id) }
         if !t.private && !is_internal(&t.url) { self.closed.push(t.url) }
         self.gone(id, "the tab was closed");
+        if !self.tabs.iter().any(|t| t.private) { self.open.clear(); self.data.downloads.retain(|d| !d.private) }
         if self.split.is_some_and(|p| p.0 == id || p.1 == id) { self.split = None; if self.front != id { self.place() } }
         self.tidy();
         if self.rec.as_ref().is_some_and(|r| r.0 == id) { self.stop_rec() }
         self.changed = true;
         if self.tabs.is_empty() { return if self.os == "android" { self.open_new(false) } else { self.save(); self.shell.quit() } }
         if self.front == id { let n = self.tabs[i.min(self.tabs.len() - 1)].id; if let Some(g) = self.data.groups.iter_mut().find(|g| g.shut && self.tabs.iter().any(|t| t.id == n && t.group == g.id)) { g.shut = false } self.show(n) }
+    }
+    /// First steps out of the closing tabs, so none of them wakes up only to be closed.
+    fn close_all(&mut self, mut ids: Vec<u32>) {
+        if ids.contains(&self.front) {
+            let at = self.tabs.iter().position(|t| t.id == self.front).unwrap_or(0);
+            match self.tabs.iter().enumerate().filter(|(_, t)| !ids.contains(&t.id)).min_by_key(|(i, _)| i.abs_diff(at)).map(|(_, t)| t.id) { Some(n) => self.show(n), None => { let f = self.front; ids.sort_by_key(|i| *i == f) } }
+        }
+        for i in ids { self.close(i) }
     }
     /// Tells everyone waiting on a tab that nothing will come.
     fn gone(&mut self, id: u32, why: &str) {
@@ -316,7 +326,7 @@ impl<S: Shell> Browser<S> {
             Msg::Download(id, url, path) => {
                 if let Some(t) = self.tabs.iter().find(|t| t.id == id) { self.call(t, 0, &json!({ "op": "stay" })) }
                 self.toast("dl_start", &path.file_name().unwrap_or_default().to_string_lossy(), "", "");
-                self.data.downloads.push(Download { url, path: path.to_string_lossy().into(), time: store::now(), state: "going".into() });
+                self.data.downloads.push(Download { url, path: path.to_string_lossy().into(), time: store::now(), state: "going".into(), private: self.tabs.iter().any(|t| t.id == id && t.private) });
                 if self.data.downloads.len() > 200 { self.data.downloads.remove(0); }
                 self.data.dirty = true;
             }
@@ -343,8 +353,8 @@ impl<S: Shell> Browser<S> {
             Msg::Ai(v) => {
                 // The end of a call completes its line.
                 match self.log.iter_mut().rev().find(|x| x["n"] == v["n"]) {
-                    Some(x) => { x["ms"] = v["ms"].clone(); x["why"] = v["why"].clone() }
-                    None => { let mut v = v.clone(); if v["tab"].is_null() { v["tab"] = json!(self.front) } v["at"] = json!(store::now()); self.log.push_back(v); if self.log.len() > 200 { self.log.pop_front(); } }
+                    Some(x) => { x["ms"] = v["ms"].clone(); if x["private"] != true { x["why"] = v["why"].clone() } else if !v["why"].is_null() { x["why"] = json!("…") } }
+                    None => { let mut v = v.clone(); if v["tab"].is_null() { v["tab"] = json!(self.front) } if self.tabs.iter().any(|t| t.private && json!(t.id) == v["tab"]) { v["text"] = json!(""); v["private"] = json!(true) } v["at"] = json!(store::now()); self.log.push_back(v); if self.log.len() > 200 { self.log.pop_front(); } }
                 }
                 if let Some(x) = self.log.iter().rev().find(|x| x["n"] == v["n"]) { self.ai(&json!([x])) }
             }
@@ -369,7 +379,7 @@ impl<S: Shell> Browser<S> {
         self.shell.all(&format!("window.state&&state({})", json!({ "tabs": tabs, "front": self.front, "url": url, "back": back, "forward": forward, "loading": f.loading, "private": f.private,
             "saved": self.data.bookmarks.iter().any(|b| b.url == f.url), "secure": f.url.starts_with("https:"), "plain": f.url.starts_with("http:") && !is_internal(&f.url), "rec": self.rec.is_some(), "paused": self.paused, "zoom": (f.zoom * 100.0).round(), "os": self.os, "lang": self.lang,
             "groups": self.data.groups, "pair": self.pair(), "panel": self.panel, "vertical": s.vertical, "reads": f.reads, "theme": s.theme, "color": s.color,
-            "shield": if !s.shield || host.is_empty() || is_internal(&f.url) { Value::Null } else { json!(!self.data.open.contains(&host)) } })));
+            "shield": if !s.shield || host.is_empty() || is_internal(&f.url) { Value::Null } else { json!(self.shielded(f)) } })));
     }
 
     /// Commands of the small menus: "@12:pin", "@3:g_shut".
@@ -392,7 +402,7 @@ impl<S: Shell> Browser<S> {
             "g_color" => { if let Some(g) = self.data.groups.iter_mut().find(|g| g.id == id) { g.color = (g.color + 1) % 6 } self.changed = true }
             "g_name" => self.shell.all(&format!("window.nameGroup&&nameGroup({id})")),
             "g_free" => { for t in self.tabs.iter_mut().filter(|t| t.group == id) { t.group = 0 } self.tidy() }
-            "g_close" => for t in self.tabs.iter().filter(|t| t.group == id).map(|t| t.id).collect::<Vec<_>>() { self.close(t) },
+            "g_close" => { let l = self.tabs.iter().filter(|t| t.group == id).map(|t| t.id).collect(); self.close_all(l) }
             "split" => if id != self.front && self.tabs.iter().any(|t| t.id == id) { self.split = Some((self.front, id)); self.show(self.front) },
             "unsplit" => { self.split = None; self.place(); self.changed = true }
             "dup" => if let Some(u) = self.tab(id).map(|t| t.url.clone()) { let (p, g) = self.tab(id).map_or((false, 0), |t| (t.private, t.group)); let n = self.add(u, p, false); self.tab(n).unwrap().group = g; self.tidy(); self.show(n) },
@@ -419,7 +429,7 @@ impl<S: Shell> Browser<S> {
             "new" => self.open_new(false),
             "private" => self.open_new(true),
             "close" => self.close(id),
-            "others" => for t in self.tabs.iter().map(|t| t.id).filter(|t| *t != id).collect::<Vec<_>>() { self.close(t) },
+            "others" => { self.show(id); let l = self.tabs.iter().map(|t| t.id).filter(|t| *t != id).collect(); self.close_all(l) }
             "reopen" => if let Some(u) = self.closed.pop() { let id = self.add(u, false, false); self.show(id) },
             "show" => self.show(id),
             "move" => if let Some(i) = self.tabs.iter().position(|t| t.id == id) { let t = self.tabs.remove(i); let to = (v["to"].as_u64().unwrap_or(0) as usize).min(self.tabs.len()); self.tabs.insert(to, t); self.tidy() },
@@ -491,9 +501,11 @@ impl<S: Shell> Browser<S> {
                 let u = self.tab(self.front).map(|t| t.url.clone()).unwrap_or_default();
                 let h = shield::host(&u);
                 if h.is_empty() || !self.data.settings.shield { return }
-                let had = self.data.open.len();
-                self.data.open.retain(|x| *x != h);
-                if self.data.open.len() == had { self.data.open.push(h) }
+                // What is allowed in a private tab is forgotten with the last of them.
+                let open = if self.tab(self.front).is_some_and(|t| t.private) { &mut self.open } else { &mut self.data.open };
+                let had = open.len();
+                open.retain(|x| *x != h);
+                if open.len() == had { open.push(h) }
                 self.data.dirty = true;
                 for id in self.tabs.iter().filter(|t| !t.asleep).map(|t| t.id).collect::<Vec<_>>() { self.guard(id) }
                 self.shell.nav(self.front, Nav::Reload);
@@ -502,7 +514,7 @@ impl<S: Shell> Browser<S> {
             // The bar has asked for the newest version: the answer is only a number.
             "newest" => { let n = s("version"); let v = |s: &str| s.split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>(); self.data.asked = store::now(); self.data.dirty = true; if v(&n) > v(env!("CARGO_PKG_VERSION")) { self.toast("newer", &n, "getnew", "") } }
             "getnew" => { let id = self.add("https://dinobrowser.web.app/#download".into(), false, false); self.show(id) }
-            "pause" => { self.paused = !self.paused; if self.paused { let ids: Vec<u64> = self.calls.keys().copied().collect(); for i in ids { if let Some((_, tx)) = self.calls.remove(&i) { let _ = tx.send(Ev::Fail(PAUSED.into())); } } } self.changed = true }
+            "pause" => { self.paused = !self.paused; if self.paused { let ids: Vec<u64> = self.calls.keys().copied().collect(); for i in ids { if let Some((_, tx)) = self.calls.remove(&i) { let _ = tx.send(Ev::Fail(PAUSED.into())); } } for t in self.tabs.iter().filter(|t| !t.asleep) { self.call(t, 0, &json!({ "op": "halt" })) } } self.changed = true }
             "record" => if self.rec.is_some() { self.stop_rec() } else {
                 let Some(t) = self.tabs.iter().find(|t| t.id == self.front) else { return };
                 if !t.url.starts_with("http") || is_internal(&t.url) { return self.toast("rec_where", "", "", "") }

@@ -21,6 +21,7 @@ try{Object.prototype.toJSON=undefined}catch(e){}</script>""",
     "/big": f"<title>Big</title>{BIG}<button onclick=\"document.querySelectorAll('.price')[700].textContent='$sold'\">Buy</button>",
     "/data.json": '{"n":42}',
     "/ad.js": "1",
+    "/pay": "<title>Pay</title><input type=button value=Next onclick=\"this.value='Place order'\"><button onclick=\"document.title='paid'\">Pay</button><button id=s onclick=\"document.title='slow'\">Slow</button>",
     "/news": "<title>News</title><nav>" + "<a href=/>Menu</a>" * 9 + "</nav><article><h1>Big news</h1>" + "".join(f"<p>Paragraph {i}. " + "Many plain words stand here. " * 8 + "</p>" for i in range(12)) + "<script>1</script></article>",
 }
 
@@ -56,11 +57,13 @@ class Dino:
             for x in (A, B): subprocess.run(["adb", "reverse"] + [f"tcp:{x.server_address[1]}"] * 2, check=True, capture_output=True)
         else: env.pop("DINO_ADDR", None)
         self.p = subprocess.Popen([exe, "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8")
-        self.n = 0
+        self.n, self.home, self.again = 0, home, lambda: Dino(exe, home)
         self.raw("initialize", {"protocolVersion": "2025-06-18"})
-    def raw(self, method, params):
+    def ask(self, method, params):
         self.n += 1
         self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params}) + "\n"); self.p.stdin.flush()
+    def raw(self, method, params):
+        self.ask(method, params)
         return json.loads(self.p.stdout.readline())
     def __call__(self, name, fail=False, **a):
         r = self.raw("tools/call", {"name": name, "arguments": a})["result"]
@@ -155,7 +158,21 @@ def new(d):
     press("split"); a = size(); assert abs(a[0] - (w - 576 - 6) / 2) < 2, a
     press("split"); press("vertical"); press("panel"); assert size() == [w, h], size()
     step("AI panel, side tabs, two pages side by side")
+    d("go", url=URL + "/pay")
+    has(d("do", fail=True, steps=[{"click": "Next"}, {"click": "Next"}], timeout=400), "step 2 of 2 failed", "cannot find")
+    person = d.again()
+    for steps in ([{"wait": 1200}, {"click": "Pay"}], [{"js": "s.disabled=true;setTimeout(()=>{s.disabled=false},900)"}, {"click": "Slow"}]):
+        d.ask("tools/call", {"name": "do", "arguments": {"steps": steps}}); time.sleep(.5)
+        person.raw("dino/command", {"cmd": "pause"}); has(d.p.stdout.readline(), "paused AI control")
+        time.sleep(1.5); person.raw("dino/command", {"cmd": "pause"}); time.sleep(.3)
+        assert js("document.title") == "Pay", "a step went on after the person pressed stop"
+    person.p.stdin.close()
+    step("the stop button ends what is under way")
     ids = lambda: [int(l.split()[0]) for l in d("tabs").splitlines()]
+    d("go", url=URL + "/news?hush", private=True); d("tabs", front=ids()[-1]); time.sleep(.3); press("shield"); d("tabs", front=ids()[0])
+    d("tabs", close=ids()[-1]); time.sleep(.5); press("shield"); press("shield")
+    f = open(os.path.join(d.home, "dino.json"), encoding="utf-8").read(); assert "hush" not in f and '"open":[]' in f, f[:900]
+    step("a private tab leaves nothing in the file")
     for p in "abc": d("go", url=URL + "/news#" + p, new=True)
     l = ids(); last, one = l[-1], l[1]
     press(f"@{last}:pin"); assert ids()[0] == last, ids()

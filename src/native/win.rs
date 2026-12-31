@@ -26,13 +26,26 @@ unsafe fn guard(v: &WebView, id: u32) -> windows::core::Result<()> {
             let f = HSTRING::from(f);
             match &every { Some(e) => e.AddWebResourceRequestedFilterWithRequestSourceKinds(&f, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)?, None => w.AddWebResourceRequestedFilter(&f, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)? }
         }
+        // The page a person opens is never an ad, even on a listed host: only what other pages load from there is.
+        let opening = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
         let mut token = Default::default();
+        let o = opening.clone();
+        w.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut url = PWSTR::null();
+            args.Uri(&mut url)?;
+            *o.borrow_mut() = take_pwstr(url).split('#').next().unwrap_or("").into();
+            Ok(())
+        })), &mut token)?;
         w.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move |w, args| {
             let (Some(w), Some(args)) = (w, args) else { return Ok(()) };
             let (mut url, mut page) = (PWSTR::null(), PWSTR::null());
             args.Request()?.Uri(&mut url)?;
             w.Source(&mut page)?;
             let (url, page) = (take_pwstr(url), take_pwstr(page));
+            let mut kind = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+            args.ResourceContext(&mut kind)?;
+            if kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && url.split('#').next() == Some(opening.borrow().as_str()) { return Ok(()) }
             if ON.with_borrow(|s| s.contains(&id)) && dino::shield::blocks(&url, &page) { args.SetResponse(&env.CreateWebResourceResponse(None, 403, w!("Blocked"), w!(""))?)?; }
             Ok(())
         })), &mut token)

@@ -22,7 +22,9 @@ pub struct Group { pub id: u32, pub name: String, pub color: u32, pub shut: bool
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
-pub struct Download { pub url: String, pub path: String, pub time: u64, pub state: String }
+pub struct Download { pub url: String, pub path: String, pub time: u64, pub state: String, #[serde(skip)] pub private: bool }
+/// Downloads of private tabs are never written to the file.
+fn open_only<S: serde::Serializer>(l: &[Download], s: S) -> Result<S::Ok, S::Error> { s.collect_seq(l.iter().filter(|d| !d.private)) }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
@@ -41,7 +43,7 @@ pub struct Data {
     pub settings: Settings,
     pub history: Vec<Page>,
     pub bookmarks: Vec<Page>,
-    pub downloads: Vec<Download>,
+    #[serde(serialize_with = "open_only")] pub downloads: Vec<Download>,
     pub flows: BTreeMap<String, Flow>,
     /// Open tabs: address and title, and which one was in front.
     pub session: Vec<Page>,

@@ -202,7 +202,7 @@ fn tool(name: &str, a: &Value) -> Result<Value, String> {
             let mut out = String::new();
             for (i, row) in rows.iter().enumerate() {
                 let r = run(id, put(&json!(steps), row.as_object().ok_or("each row must be an object")?).as_array().unwrap().clone(), ms, max(4000), i + 1 < rows.len())?;
-                if r.failed.is_some() { return Err(format!("{out}row {} of {}: {}", i + 1, rows.len(), report(&r, steps.len()))) }
+                if r.failed.is_some() { return Err(format!("row {} of {}: {}\n{out}", i + 1, rows.len(), report(&r, steps.len()))) }
                 for (_, v) in &r.values { out += &format!("row {}: {v}\n", i + 1) }
                 if i + 1 == rows.len() { out += &format!("done, {} rows\n{}", rows.len(), lines(&r.see)) }
             }
@@ -236,13 +236,16 @@ fn tool(name: &str, a: &Value) -> Result<Value, String> {
 }
 
 /// What a call does, in a few words for the AI panel. Typed text stays out: it may be a password.
+const SHOWN: [&str; 10] = ["click", "dblclick", "rightclick", "hover", "focus", "drag", "scroll", "wait", "gone", "read"];
 fn brief(name: &str, a: &Value) -> String {
     let s = |v: &Value| v.as_str().map_or_else(|| if v.is_null() { String::new() } else { v.to_string() }, Into::into);
     match name {
+        "go" if a["private"] == true => String::new(),
         "go" => s(&a["url"]),
         "do" => a["steps"].as_array().into_iter().flatten().take(6).filter_map(|x| {
-            let (k, v) = x.as_object()?.iter().next()?;
-            Some(match (k.as_str(), v) { ("fill", Value::Object(o)) => format!("fill {}", o.keys().take(4).cloned().collect::<Vec<_>>().join(", ")), ("type" | "js" | "upload", _) => k.clone(), _ => format!("{k} {}", s(v)) })
+            let k = *SHOWN.iter().chain(&["fill", "type", "press", "js", "upload", "dialog"]).find(|k| !x[**k].is_null()).unwrap_or(&"?");
+            let v = &x[k];
+            Some(match v { Value::Object(o) if k == "fill" => format!("fill {}", o.keys().take(4).cloned().collect::<Vec<_>>().join(", ")), _ if SHOWN.contains(&k) => format!("{k} {}", s(v)), _ => k.into() })
         }).collect::<Vec<_>>().join(" · "),
         "see" => [s(&a["find"]), s(&a["text"])].concat().replace("true", "text"),
         "flows" => s(&a["run"]),
@@ -250,13 +253,27 @@ fn brief(name: &str, a: &Value) -> String {
         _ => String::new(),
     }.chars().take(160).collect()
 }
+/// The first line of an error, without the values the AI has typed.
+fn reason(e: &str, a: &Value) -> String {
+    fn typed(v: &Value, out: &mut Vec<String>) {
+        match v { Value::Object(o) => o.values().for_each(|v| typed(v, out)), Value::Array(l) => l.iter().for_each(|v| typed(v, out)), Value::Null | Value::Bool(_) => {}, v => out.push(v.as_str().map_or_else(|| v.to_string(), Into::into)) }
+    }
+    let mut l = vec![];
+    for s in a["steps"].as_array().into_iter().flatten() { for (k, v) in s.as_object().into_iter().flatten() { if !SHOWN.contains(&k.as_str()) && !["on", "timeout", "to"].contains(&k.as_str()) { typed(v, &mut l) } } }
+    typed(&a["rows"], &mut l);
+    typed(&a["args"], &mut l);
+    l.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    let mut e = e.lines().next().unwrap_or("").to_string();
+    for s in l.iter().filter(|s| s.chars().count() > 2) { e = e.replace(s.as_str(), "…") } // shortcut: one or two letters stay, they would blot out half the sentence.
+    e.chars().take(200).collect()
+}
 /// Runs a tool and tells the AI panel about it.
 fn watched(name: &str, a: &Value) -> Result<Value, String> {
     let (n, at) = (CALL.fetch_add(1, Ordering::Relaxed), Instant::now());
     let tell = |v: Value| if let Some(s) = SERVER.get() { (s.post)(Msg::Ai(v)) };
     tell(json!({ "n": n, "tool": name, "text": brief(name, a), "tab": a["tab"] }));
     let r = tool(name, a);
-    tell(json!({ "n": n, "ms": (at.elapsed().as_secs_f64() * 1e4).round() / 10.0, "why": r.as_ref().err().map(|e| e.lines().next().unwrap_or("").chars().take(200).collect::<String>()) }));
+    tell(json!({ "n": n, "ms": (at.elapsed().as_secs_f64() * 1e4).round() / 10.0, "why": r.as_ref().err().map(|e| reason(e, a)) }));
     r
 }
 
@@ -350,6 +367,10 @@ mod tests {
     fn the_panel_never_shows_typed_text() {
         let t = brief("do", &json!({ "steps": [{ "fill": { "Password": "s3cret" } }, { "type": "s3cret", "on": "x" }, { "click": "Sign in" }] }));
         assert_eq!(t, "fill Password · type · click Sign in");
+        assert_eq!(brief("do", &json!({ "steps": [{ "dialog": "s3cret" }, { "text": "s3cret", "on": "Password" }, { "press": "s", "on": "x" }] })), "dialog · ? · press");
+        assert_eq!(brief("go", &json!({ "url": "https://a.uz", "private": true })), "");
+        let a = json!({ "steps": [{ "fill": { "City": "{{c}}" } }, { "type": "s3cret" }], "rows": [{ "c": "Buxoro" }] });
+        assert_eq!(reason("row 1 of 1: step 1 of 2 failed: no option Buxoro near s3cret\nrow 0: x", &a), "row 1 of 1: step 1 of 2 failed: no option … near …");
     }
     #[test]
     fn notifications_get_no_answer() { assert!(answer(&json!({ "method": "notifications/initialized" })).is_none()) }

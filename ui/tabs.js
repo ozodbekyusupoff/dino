@@ -64,19 +64,19 @@ function groupItem(box, g) {
     e.onclick = () => { if (naming !== g.id) send({ cmd: `@${g.id}:g_shut` }) }
     e.oncontextmenu = ev => { ev.preventDefault(); send({ cmd: 'groupmenu', group: g.id }) }
   }
-  e.dataset.c = g.color; e.classList.toggle('shut', g.shut); e.setAttribute('aria-expanded', !g.shut)
+  e.dataset.c = g.color; e.dataset.name = g.name; e.classList.toggle('shut', g.shut); e.setAttribute('aria-expanded', !g.shut)
   if (naming !== g.id) e.firstChild.textContent = g.name || `${T.group} ${g.id}`
   return e
 }
 function nameGroup(id) {
   const e = shownTabs?.querySelector(`.group[data-g="${id}"]`)
-  if (!e) return
+  if (!e || !e.offsetParent) return // The other list of tabs is hidden.
   naming = id
   const i = el('input'), end = ok => { if (naming !== id) return; naming = 0; if (ok) send({ cmd: 'named', group: id, name: i.value }); i.replaceWith(el('span', '', i.value || `${T.group} ${id}`)) }
-  i.value = ''; i.placeholder = T.group; i.setAttribute('aria-label', T.g_name); i.maxLength = 40
+  i.value = e.dataset.name; i.placeholder = T.group; i.setAttribute('aria-label', T.g_name); i.maxLength = 40
   i.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') end(true); if (ev.key === 'Escape') end(false) }
   i.onblur = () => end(true)
-  e.firstChild.replaceWith(i); i.focus()
+  e.firstChild.replaceWith(i); i.focus(); i.select()
 }
 function handleTabs(box, phone) {
   const side = box.classList.contains('list')

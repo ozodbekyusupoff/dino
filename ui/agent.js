@@ -263,7 +263,8 @@
     const want = name.toLowerCase(), every = entries()
     // Exact names come from a table, made once per look.
     if (!byName) { byName = new Map(); for (const e of every) if (e.role && e.role !== 'frame') { const n = (e.at ? textOf(e.at) : nameOf(e.el)).toLowerCase(); byName.has(n) ? byName.get(n).push(e) : byName.set(n, [e]) } }
-    const exact = byName.get(want)?.find(e => !role || e.role === role || (role === 'click' && e.role === 'button'))
+    // A button's value can change without the page noticing, so the name is read once more.
+    const exact = byName.get(want)?.find(e => (!role || e.role === role || (role === 'click' && e.role === 'button')) && (e.at ? textOf(e.at) : nameOf(e.el)).toLowerCase() === want)
     if (exact) return exact.el
     const all = every.filter(e => e.role && e.role !== 'frame' && (!role || e.role === role || (role === 'click' && e.role === 'button')))
     const names = all.map(e => [e, (e.at ? textOf(e.at) : nameOf(e.el)).toLowerCase()])
@@ -293,8 +294,12 @@
     return entries().filter(e => e.role && e.role !== 'frame').map(e => [w.filter(x => nameOf(e.el).toLowerCase().includes(x.slice(0, Math.max(3, x.length - 2)))).length, e]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 4).map(x => line(x[1], '')).join(', ')
   }
   // Runs ops[name] on the target, in whichever frame holds it, as soon as it exists and is enabled.
+  // The person pressed stop: what is under way ends before its next move, in the frames too.
+  let halts = 0
+  const going = g => { if (halts !== g) throw Error('stopped by the person') }
   async function act(t, name, arg, ms) {
     start()
+    const g = halts
     const m = /^\[?f(\d+)\.(.+?)\]?$/.exec(String(t))
     if (m) {
       const f = els.get(+m[1])?.deref()
@@ -303,10 +308,11 @@
     }
     const end = now() + ms
     for (let i = 0; ; i++) {
+      going(g)
       const el = find(t)
       if (el && (name === 'read' || !el.disabled)) return ops[name](el, arg)
       if (!el && i % 3 === 1) for (const f of deep('iframe', D, true)) {
-        if (await tell(f, { op: 'has', t }, 200).catch(() => false)) return tell(f, { op: 'act', t, name, arg, ms: Math.max(200, end - now()) }, ms + 1000)
+        if (await tell(f, { op: 'has', t }, 200).catch(() => false)) return going(g), tell(f, { op: 'act', t, name, arg, ms: Math.max(200, end - now()) }, ms + 1000)
       }
       if (now() >= end) {
         if (el) throw Error(`${t} is disabled`)
@@ -442,11 +448,12 @@
   const grab = (s, root) => { const [q, at] = s.split('@'), e = q ? root.querySelector(q) : root; return e ? ops.read(e, at) : null }
   async function step(s, ms) {
     ms = s.timeout ?? ms
+    const g = halts
     if ('dialog' in s) { say = s.dialog; return }
     if ('click' in s) return act(s.click, 'click', { mod: s.mod }, ms)
     if ('dblclick' in s) return act(s.dblclick, 'click', { twice: true }, ms)
     if ('rightclick' in s) return act(s.rightclick, 'click', { right: true }, ms)
-    if ('fill' in s) { const out = []; for (const k of Object.keys(s.fill)) { await breathe(); const n = await act(k, 'fill', s.fill[k], ms); if (n) out.push(`${k}: ${n}`) } return out.join('; ') }
+    if ('fill' in s) { const out = []; for (const k of Object.keys(s.fill)) { await breathe(); going(g); const n = await act(k, 'fill', s.fill[k], ms); if (n) out.push(`${k}: ${n}`) } return out.join('; ') }
     if ('type' in s) return s.on == null ? ops.type(D.activeElement || D.body, s.type) : act(s.on, 'type', s.type, ms)
     if ('press' in s) return s.on == null ? ops.press(D.activeElement || D.body, s.press) : act(s.on, 'press', s.press, ms)
     if ('hover' in s) return act(s.hover, 'hover', 0, ms)
@@ -463,12 +470,12 @@
     if ('wait' in s) {
       if (typeof s.wait === 'number') return sleep(s.wait)
       const end = now() + ms, has = async () => find(s.wait) || (!s.wait.startsWith('css=') && (D.body?.innerText || '').toLowerCase().includes(s.wait.toLowerCase()))
-      while (!(await has())) { if (now() > end) throw Error(`${S(s.wait)} did not appear in ${ms} ms`); await change(100) }
+      while (!(await has())) { going(g); if (now() > end) throw Error(`${S(s.wait)} did not appear in ${ms} ms`); await change(100) }
       return
     }
     if ('gone' in s) {
       const end = now() + ms, has = () => { const e = find(s.gone); return e ? visible(e) : !s.gone.startsWith?.('css=') && (D.body?.innerText || '').includes(s.gone) }
-      while (has()) { if (now() > end) throw Error(`${S(s.gone)} is still there after ${ms} ms`); await change(100) }
+      while (has()) { going(g); if (now() > end) throw Error(`${S(s.gone)} is still there after ${ms} ms`); await change(100) }
       return
     }
     if ('read' in s) {
@@ -479,7 +486,7 @@
       return list.slice(0, s.max || 500).map(e => s.fields ? Object.fromEntries(Object.entries(s.fields).map(([k, f]) => [k, grab(f, e)])) : ops.read(e, s.attr))
     }
     if ('js' in s) return js(s.js)
-    throw Error(`unknown step ${S(s)}`)
+    throw Error(`unknown step {${Object.keys(s)}}`)
   }
   const js = async code => {
     let f
@@ -514,6 +521,7 @@
     switch (o.op) {
       case 'lines': return all(o.pre)
       case 'has': return !!find(o.t)
+      case 'halt': halts++; ring(); for (const f of deep('iframe', D, true)) tell(f, { op: 'halt' }, 500).catch(() => {}); return
       case 'act': return act(o.t, o.name, o.arg, o.ms)
       case 'see': if (!o.now) await settle(); return look(o)
       case 'inspect': return act(o.target, 'inspect', o, o.ms || 3000)
@@ -524,11 +532,12 @@
       }
       case 'run': {
         busy++; say = null; asked = []
+        const g = halts
         try {
           for (let i = o.from; i < o.steps.length; i++) {
             post({ t: 's', id, k: i })
             let v
-            try { v = await step(o.steps[i], o.ms) } catch (e) { return { failed: i, why: e.message, asked, see: await look({ diff: true, max: 3000 }) } }
+            try { going(g); v = await step(o.steps[i], o.ms); going(g) } catch (e) { return { failed: i, why: e.message, asked, see: await look({ diff: true, max: 3000 }) } }
             if (v !== undefined && v !== '') post({ t: 'p', id, k: i, v })
             await null
             if (!leaving) await ('fill' in o.steps[i] ? turn() : sleep(0)) // Lets a script's own redirect show itself.
