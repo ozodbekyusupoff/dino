@@ -556,7 +556,7 @@
   })
   if (!top) return
   let at = location.href
-  const tick = () => { if (location.href !== at) { at = location.href; post({ t: 'url' }) } }
+  const tick = () => { if (location.href !== at) { at = location.href; post({ t: 'url' }); later(() => post({ t: 'url' }), 120) } } // Again a little later: WebView2 learns the new address after us.
   for (const k of ['pushState', 'replaceState']) { const f = history[k]; history[k] = function () { const r = apply(f, this, arguments); tick(); return r } }
   for (const e of ['popstate', 'hashchange']) listen(W, e, tick)
   const icon = () => { const l = D.querySelector('link[rel~=icon]'); post({ t: 'icon', u: l ? l.href : /^http/.test(location.protocol) ? location.origin + '/favicon.ico' : '' }) }

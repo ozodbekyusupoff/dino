@@ -38,7 +38,7 @@ jobs:
         if: always()
         shell: powershell
         run: |
-          $p = Start-Process "$env:LOCALAPPDATA\Programs\Dino\dino.exe" -ArgumentList "https://en.wikipedia.org/wiki/Dinosaur" -PassThru; Start-Sleep 12
+          $p = Start-Process "$env:LOCALAPPDATA\Programs\Dino\dino.exe" -ArgumentList "https://dinobrowser.web.app" -PassThru; Start-Sleep 12
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\screen.png")
@@ -68,7 +68,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1366x860x24" dbus-run-session python3 tests/live.py /usr/bin/dino
       - name: Picture
         if: always()
-        run: xvfb-run -a -s "-screen 0 1366x860x24" dbus-run-session bash -c '(dino https://en.wikipedia.org/wiki/Dinosaur &) ; sleep 12; import -window root screen.png'
+        run: xvfb-run -a -s "-screen 0 1366x860x24" dbus-run-session bash -c '(dino https://dinobrowser.web.app &) ; sleep 12; import -window root screen.png'
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "linux-${{ matrix.arch }}", path: "dist/*\nscreen.png" }

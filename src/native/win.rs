@@ -1,6 +1,6 @@
 use dino::Msg;
 use muda::ContextMenu;
-use std::path::Path;
+use std::{path::Path, sync::atomic::Ordering::Relaxed};
 use tao::{event_loop::EventLoopProxy, platform::windows::{IconExtWindows, WindowExtWindows}, window::{Icon, Window}};
 use webview2_com::{CapturePreviewCompletedHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, take_pwstr, Microsoft::Web::WebView2::Win32::*};
 use windows::{Win32::{System::Com::{IStream, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET}, UI::{Shell::{SHCreateMemStream, ShellExecuteW}, WindowsAndMessaging::{HWND_TOP, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos}}}, core::{HSTRING, PWSTR, w}};
@@ -21,12 +21,14 @@ pub fn tab(v: &WebView, id: u32, proxy: Proxy, bar: Option<&WebView>) {
         let mut token = Default::default();
         // Which load an ending belongs to: a new view first opens about:blank, and our own load cuts that one off.
         let last = std::rc::Rc::new(std::cell::RefCell::new((0u64, String::new())));
-        let l = last.clone();
+        let newest = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let (l, new) = (last.clone(), newest.clone());
         let _ = w.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else { return Ok(()) };
             let (mut n, mut url) = (0, PWSTR::null());
             args.NavigationId(&mut n)?;
             args.Uri(&mut url)?;
+            new.store(n, Relaxed);
             *l.borrow_mut() = (n, take_pwstr(url));
             Ok(())
         })), &mut token);
@@ -41,8 +43,7 @@ pub fn tab(v: &WebView, id: u32, proxy: Proxy, bar: Option<&WebView>) {
             let mut why = COREWEBVIEW2_WEB_ERROR_STATUS::default();
             args.WebErrorStatus(&mut why)?;
             // An error page the site itself sent has status "unknown" and is shown as it is.
-            // "Aborted" is what a load gets when another one takes its place.
-            if ok.as_bool() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED || why == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED || why == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN { return Ok(()) }
+            if ok.as_bool() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED || why == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN { return Ok(()) }
             let text = match why {
                 COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "The address was not found",
                 COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "The server does not answer",
@@ -51,7 +52,12 @@ pub fn tab(v: &WebView, id: u32, proxy: Proxy, bar: Option<&WebView>) {
                 COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => "The site's certificate is not valid, so the connection is not safe",
                 _ => "The connection was broken",
             };
-            let _ = proxy.send_event(Msg::Failed(id, url, text.into()));
+            let m = Msg::Failed(id, url, text.into());
+            // "Aborted" means a refused connection, but also a load that another one is about to replace: wait and see if one starts.
+            if why == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED {
+                let (proxy, newest) = (proxy.clone(), newest.clone());
+                std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(150)); if newest.load(Relaxed) == n { let _ = proxy.send_event(m); } });
+            } else { let _ = proxy.send_event(m); }
             Ok(())
         })), &mut token);
     }
