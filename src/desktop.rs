@@ -82,7 +82,8 @@ impl Shell for Desk {
         let [p1, p2, p3, p4, p5, p6, p7, p8, _] = p;
         let (w, h) = self.size();
         let _ = (w, h);
-        let folder = dirs::download_dir().or_else(dirs::home_dir).unwrap_or_else(|| ".".into());
+        let folder = dirs::download_dir().or_else(|| Some(dirs::home_dir()?.join("Downloads"))).unwrap_or_else(|| ".".into());
+        let _ = std::fs::create_dir_all(&folder);
         let mut alone;
         let ctx = if private && !cfg!(windows) { alone = WebContext::new(None); &mut alone } else { &mut self.ctx };
         let b = WebViewBuilder::new_with_web_context(ctx);
