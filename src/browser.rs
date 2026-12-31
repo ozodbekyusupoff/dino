@@ -239,6 +239,8 @@ impl<S: Shell> Browser<S> {
             Msg::Failed(id, url, why) => {
                 if is_internal(&url) { return } // Our own pages do not fail; an error page about an error page would never end.
                 let android = self.os == "android";
+                // An address that turned into a file leaves the page where it was.
+                if self.data.downloads.last().is_some_and(|d| d.url == url && store::now().saturating_sub(d.time) < 5) { if let Some(t) = self.tab(id) { t.loading = false; self.changed = true } return }
                 let Some(t) = self.tab(id) else { return };
                 if t.loading && url == t.left && url != t.url {
                     // News of the page before, after another was asked for. On Android its failure may have swallowed that load, so it is sent again.
