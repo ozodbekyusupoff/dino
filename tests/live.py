@@ -20,6 +20,8 @@ try{Object.prototype.toJSON=undefined}catch(e){}</script>""",
     "/form": f"<title>Form</title><form action=/thanks>{FORM}<button>Send</button></form>",
     "/big": f"<title>Big</title>{BIG}<button onclick=\"document.querySelectorAll('.price')[700].textContent='$sold'\">Buy</button>",
     "/data.json": '{"n":42}',
+    "/ad.js": "1",
+    "/news": "<title>News</title><nav>" + "<a href=/>Menu</a>" * 9 + "</nav><article><h1>Big news</h1>" + "".join(f"<p>Paragraph {i}. " + "Many plain words stand here. " * 8 + "</p>" for i in range(12)) + "<script>1</script></article>",
 }
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -30,6 +32,7 @@ class H(http.server.BaseHTTPRequestHandler):
         H.seen.append(self.path)
         body, kind = PAGES.get(path, ""), "text/html; charset=utf-8"
         if path == "/thanks": body = f"<title>Thanks</title><h1>Thank you</h1><p id=q>{q.replace('<', '')}</p>"
+        if path.endswith(".js"): kind = "text/javascript"
         if path.endswith(".json"): kind = "application/json"
         if path == "/file.bin": body, kind = "x" * 1000, "application/octet-stream"
         if path == "/": body = body % B.server_address[1]
@@ -121,6 +124,46 @@ def test(d):
     open(os.path.join(tempfile.gettempdir(), "dino-shot.jpg"), "wb").write(pic)
     for f in glob.glob(os.path.expanduser("~/Downloads/dino-live-test*.bin")): os.remove(f)
     step("download and picture")
+    new(d)
+
+def new(d):
+    """What 0.2.0 brought: blocking, reading, frames, and on a computer the panels, pairs, pins and groups."""
+    js = lambda c: json.loads(d("do", steps=[{"js": f"return JSON.stringify([{c}])"}], max=200).split("1: ", 1)[1].split("\n")[0])[0]
+    d("go", url=URL + "/news"); time.sleep(.6)
+    ad = "new Promise(r=>{const s=document.createElement('script');s.src='http://ads.localhost:%d/ad.js?'+Math.random();s.onload=()=>r('in');s.onerror=()=>r('out');document.head.append(s)})" % A.server_address[1]
+    assert js("await " + ad) == "out", "the ad came through"
+    assert js("await " + ad.replace("ads.localhost", "127.0.0.1")) == "in", "a normal script was stopped"
+    step("ads are blocked, other files are not")
+    fps = js("await new Promise(r=>{const t=[];const f=x=>{t.push(x);t.length<60?requestAnimationFrame(f):r(Math.round(59000/(t[59]-t[0])))};requestAnimationFrame(f)})")
+    print("     ", fps, "frames a second here")
+    if PHONE: return
+    press = lambda c, **a: (d.raw("dino/command", {"cmd": c, **a}), time.sleep(.7))
+    size = lambda: js("[innerWidth,innerHeight]")
+    press("shield"); time.sleep(1)
+    assert js("await " + ad) == "in", "the ad stayed out after it was allowed"
+    press("shield"); time.sleep(1)
+    assert js("await " + ad) == "out"
+    press("reader")
+    assert js("document.getElementById('dino-reader').shadowRoot.querySelectorAll('p').length") == 12
+    assert js("!!document.getElementById('dino-reader').shadowRoot.querySelector('script,nav')") is False
+    press("reader"); assert js("document.getElementById('dino-reader')") is None
+    step("ads allowed on one site, reader view")
+    d("go", url=URL + "/news#pair", new=True); d("tabs", front=int(d("tabs").split()[0])); time.sleep(.5)
+    w, h = size()
+    press("panel"); assert size() == [w - 340, h], size()
+    press("vertical"); assert size() == [w - 576, h + 38], size()
+    press("split"); a = size(); assert abs(a[0] - (w - 576 - 6) / 2) < 2, a
+    press("split"); press("vertical"); press("panel"); assert size() == [w, h], size()
+    step("AI panel, side tabs, two pages side by side")
+    ids = lambda: [int(l.split()[0]) for l in d("tabs").splitlines()]
+    for p in "abc": d("go", url=URL + "/news#" + p, new=True)
+    l = ids(); last, one = l[-1], l[1]
+    press(f"@{last}:pin"); assert ids()[0] == last, ids()
+    press(f"@{l[-2]}:g_new"); press(f"@{one}:g_add=1"); n = ids(); assert abs(n.index(l[-2]) - n.index(one)) == 1, n
+    press("@1:g_close"); assert l[-2] not in ids() and one not in ids(), ids()
+    step("pinned tabs and groups")
+    d("tabs", front=ids()[-1]); press("home"); time.sleep(4); has(d("see"), " GB", "%")
+    step("start page shows the computer's state")
 
 def step(s): print("ok  ", s, flush=True)
 
@@ -138,7 +181,7 @@ def bench(d):
 if __name__ == "__main__":
     home = tempfile.mkdtemp(prefix="dino-live-")
     d = Dino(os.path.abspath(sys.argv[1]), home)
-    try: (bench if "bench" in sys.argv else test)(d); print("all good")
+    try: (bench if "bench" in sys.argv else new if "new" in sys.argv else test)(d); print("all good")
     finally:
         d.p.stdin.close()
         if PHONE: pass

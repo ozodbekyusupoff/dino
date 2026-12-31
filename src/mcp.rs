@@ -235,6 +235,31 @@ fn tool(name: &str, a: &Value) -> Result<Value, String> {
     }
 }
 
+/// What a call does, in a few words for the AI panel. Typed text stays out: it may be a password.
+fn brief(name: &str, a: &Value) -> String {
+    let s = |v: &Value| v.as_str().map_or_else(|| if v.is_null() { String::new() } else { v.to_string() }, Into::into);
+    match name {
+        "go" => s(&a["url"]),
+        "do" => a["steps"].as_array().into_iter().flatten().take(6).filter_map(|x| {
+            let (k, v) = x.as_object()?.iter().next()?;
+            Some(match (k.as_str(), v) { ("fill", Value::Object(o)) => format!("fill {}", o.keys().take(4).cloned().collect::<Vec<_>>().join(", ")), ("type" | "js" | "upload", _) => k.clone(), _ => format!("{k} {}", s(v)) })
+        }).collect::<Vec<_>>().join(" · "),
+        "see" => [s(&a["find"]), s(&a["text"])].concat().replace("true", "text"),
+        "flows" => s(&a["run"]),
+        "inspect" => s(&a["target"]),
+        _ => String::new(),
+    }.chars().take(160).collect()
+}
+/// Runs a tool and tells the AI panel about it.
+fn watched(name: &str, a: &Value) -> Result<Value, String> {
+    let (n, at) = (CALL.fetch_add(1, Ordering::Relaxed), Instant::now());
+    let tell = |v: Value| if let Some(s) = SERVER.get() { (s.post)(Msg::Ai(v)) };
+    tell(json!({ "n": n, "tool": name, "text": brief(name, a), "tab": a["tab"] }));
+    let r = tool(name, a);
+    tell(json!({ "n": n, "ms": (at.elapsed().as_secs_f64() * 1e4).round() / 10.0, "why": r.as_ref().err().map(|e| e.lines().next().unwrap_or("").chars().take(200).collect::<String>()) }));
+    r
+}
+
 /// One JSON-RPC message in, at most one out.
 fn answer(m: &Value) -> Option<Value> {
     let id = m.get("id")?.clone();
@@ -243,8 +268,10 @@ fn answer(m: &Value) -> Option<Value> {
         "initialize" => json!({ "protocolVersion": p["protocolVersion"].as_str().unwrap_or("2025-06-18"), "capabilities": { "tools": {} }, "serverInfo": { "name": "dino", "version": env!("CARGO_PKG_VERSION") }, "instructions": GUIDE }),
         "ping" => json!({}),
         "tools/list" => json!({ "tools": tools() }),
-        "tools/call" => match tool(p["name"].as_str().unwrap_or(""), &p["arguments"]) { Ok(c) => json!({ "content": c }), Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }) },
+        "tools/call" => match watched(p["name"].as_str().unwrap_or(""), &p["arguments"]) { Ok(c) => json!({ "content": c }), Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }) },
         "dino/open" => { if let Some(s) = SERVER.get() { for u in p["urls"].as_array().into_iter().flatten().filter_map(Value::as_str) { (s.post)(Msg::External(u.into())) } } json!({}) }
+        // Lets tests press the program's own buttons. Only in a separate test profile.
+        "dino/command" if std::env::var_os("DINO_HOME").is_some() => { if let Some(s) = SERVER.get() { (s.post)(Msg::Bar(p.to_string())) } json!({}) }
         x => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("unknown method {x}") } })),
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": r }))
@@ -318,6 +345,11 @@ mod tests {
         assert_eq!(holes(&steps).into_iter().collect::<Vec<_>>(), ["age", "name", "no"]);
         let args = json!({ "name": "{{age}} \"Ali\"", "age": 30 });
         assert_eq!(put(&steps, args.as_object().unwrap()), json!([{ "fill": { "Name": "{{age}} \"Ali\"", "Age": 30, "Note": "Hi {{age}} \"Ali\", {{no}}" } }]));
+    }
+    #[test]
+    fn the_panel_never_shows_typed_text() {
+        let t = brief("do", &json!({ "steps": [{ "fill": { "Password": "s3cret" } }, { "type": "s3cret", "on": "x" }, { "click": "Sign in" }] }));
+        assert_eq!(t, "fill Password · type · click Sign in");
     }
     #[test]
     fn notifications_get_no_answer() { assert!(answer(&json!({ "method": "notifications/initialized" })).is_none()) }

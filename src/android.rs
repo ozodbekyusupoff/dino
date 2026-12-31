@@ -40,7 +40,10 @@ struct Phone;
 impl Shell for Phone {
     fn open(&mut self, tab: u32, url: &str, private: bool, agent: &str) { say("open", Some(if private { -(tab as i32) } else { tab as i32 }), &[url, &format!("{agent}{}", include_str!("../ui/save.js"))]) }
     fn close(&mut self, tab: u32) { say("close", Some(tab as i32), &[]) }
-    fn front(&mut self, tab: u32, awake: &[u32]) { say("front", Some(tab as i32), &[&format!(",{},", awake.iter().map(u32::to_string).collect::<Vec<_>>().join(","))]) }
+    fn shield(&self, tab: u32, on: bool) { say("shield", Some(tab as i32), &[if on { "1" } else { "" }]) }
+    fn sys(&self) -> serde_json::Value { with(|e, m| { let o = e.call_method(m, "sys", "()Ljava/lang/String;", &[])?.l()?; Ok(String::from(e.get_string(&JString::from(o))?)) }).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default() }
+    fn pick(&self, items: &[(String, String)]) { say("menu", None, &[&items.iter().filter(|x| !x.0.is_empty()).map(|(k, l)| format!("{k}\t{l}")).collect::<Vec<_>>().join("\n")]) }
+    fn front(&mut self, tab: u32, _: Option<(u32, u32)>, awake: &[u32]) { say("front", Some(tab as i32), &[&format!(",{},", awake.iter().map(u32::to_string).collect::<Vec<_>>().join(","))]) }
     fn load(&mut self, tab: u32, url: &str) { say("load", Some(tab as i32), &[url]) }
     fn nav(&mut self, tab: u32, nav: Nav) { say("nav", Some(tab as i32), &[match nav { Nav::Back => "back", Nav::Forward => "forward", Nav::Reload => "reload", Nav::Stop => "stop" }]) }
     fn can(&self, tab: u32) -> (bool, bool) { let n = call("can", "(I)I", &[JValue::Int(tab as i32)]).and_then(|v| v.i().ok()).unwrap_or(0); (n & 1 > 0, n & 2 > 0) }
@@ -56,7 +59,7 @@ impl Shell for Phone {
     fn title(&self, _: &str) {}
     fn menu(&self, label: &dyn Fn(&str) -> String, popup: bool) {
         if !popup { return }
-        let l: Vec<String> = ["forward", "reload", "bookmark", "new", "private", "find", "history", "bookmarks", "downloads", "flows", "record", "print", "others", "settings"].iter().map(|k| format!("{k}\t{}", label(k))).collect();
+        let l: Vec<String> = ["forward", "reload", "bookmark", "new", "private", "find", "history", "bookmarks", "downloads", "flows", "record", "panel", "reader", "shield", "print", "others", "settings"].iter().map(|k| format!("{k}\t{}", label(k))).collect();
         say("menu", None, &[&l.join("\n")])
     }
     fn clear(&self) { say("clear", None, &[]) }
@@ -97,6 +100,11 @@ extern "system" fn Java_uz_dino_browser_Main_post(mut e: JNIEnv, _: JClass, kind
 #[unsafe(no_mangle)]
 extern "system" fn Java_uz_dino_browser_Main_shotDone(e: JNIEnv, _: JClass, id: jlong, jpg: JByteArray) {
     post(Msg::Shot(id as u64, if jpg.is_null() { Err("no picture".into()) } else { e.convert_byte_array(jpg).map(|b| (b, "image/jpeg")).map_err(|e| e.to_string()) }));
+}
+#[unsafe(no_mangle)]
+extern "system" fn Java_uz_dino_browser_Main_blocks(mut e: JNIEnv, _: JClass, url: JString, page: JString) -> jni::sys::jboolean {
+    let (u, p) = (text(&mut e, &url), text(&mut e, &page));
+    crate::shield::blocks(&u, &p) as _
 }
 /// A built-in file as {type, base64-free bytes}: element 0 is the type, element 1 the content.
 #[unsafe(no_mangle)]

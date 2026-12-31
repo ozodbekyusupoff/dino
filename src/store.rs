@@ -5,7 +5,20 @@ use std::{collections::BTreeMap, fs, io, path::{Path, PathBuf}, time::{SystemTim
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
-pub struct Page { pub url: String, pub title: String, pub time: u64, pub count: u32 }
+pub struct Page {
+    pub url: String, pub title: String, pub time: u64, pub count: u32,
+    /// Only open tabs have these.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pin: bool,
+    #[serde(skip_serializing_if = "none")]
+    pub group: u32,
+}
+fn none(n: &u32) -> bool { *n == 0 }
+
+/// Tabs that belong together. A shut group shows only its name.
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Group { pub id: u32, pub name: String, pub color: u32, pub shut: bool }
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
@@ -17,9 +30,9 @@ pub struct Flow { pub steps: Vec<Value>, pub time: u64, pub runs: u32 }
 
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
-pub struct Settings { pub search: String, pub lang: String, pub home: String, pub restore: bool, pub sleep: bool, pub ai: bool }
+pub struct Settings { pub search: String, pub lang: String, pub home: String, pub restore: bool, pub sleep: bool, pub ai: bool, pub theme: String, pub color: String, pub vertical: bool, pub shield: bool, pub updates: bool }
 impl Default for Settings {
-    fn default() -> Self { Self { search: "google".into(), lang: String::new(), home: String::new(), restore: true, sleep: true, ai: true } }
+    fn default() -> Self { Self { search: "google".into(), lang: String::new(), home: String::new(), restore: true, sleep: true, ai: true, theme: String::new(), color: String::new(), vertical: false, shield: true, updates: true } }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -33,6 +46,13 @@ pub struct Data {
     /// Open tabs: address and title, and which one was in front.
     pub session: Vec<Page>,
     pub front: usize,
+    pub groups: Vec<Group>,
+    /// Sites the person lets show ads.
+    pub open: Vec<String>,
+    /// When Dino last asked whether there is a newer version.
+    pub asked: u64,
+    /// Site icons for the start page: host to address.
+    pub icons: BTreeMap<String, String>,
     #[serde(skip)]
     pub dirty: bool,
     #[serde(skip)]
@@ -72,7 +92,7 @@ impl Data {
     // shortcut: the whole file is written again on every save, move to SQLite if history grows past 5000 pages.
     pub fn visit(&mut self, url: &str, title: &str) {
         let count = match self.history.iter().position(|p| p.url == url) { Some(i) => self.history.remove(i).count, None => 0 };
-        self.history.push(Page { url: url.into(), title: title.into(), time: now(), count: count + 1 });
+        self.history.push(Page { url: url.into(), title: title.into(), time: now(), count: count + 1, ..Default::default() });
         if self.history.len() > 5000 { self.history.remove(0); }
         self.dirty = true;
     }

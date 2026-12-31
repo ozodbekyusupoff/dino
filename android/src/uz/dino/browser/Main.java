@@ -28,6 +28,7 @@ public class Main extends Activity {
     static native void post(String kind, int tab, String a, String b);
     static native void shotDone(long id, byte[] jpg);
     static native Object[] asset(String path);
+    static native boolean blocks(String url, String page);
 
     static final String HOME = "http://dino.localhost/";
     final Handler ui = new Handler(Looper.getMainLooper());
@@ -52,7 +53,7 @@ public class Main extends Activity {
         root = new FrameLayout(this);
         stage = new FrameLayout(this);
         boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int back = dark ? 0xff1f2622 : 0xfff8faf8;
+        int back = dark ? 0xff18221c : 0xfffbfdfb;
         root.setBackgroundColor(back); getWindow().setStatusBarColor(back); getWindow().setNavigationBarColor(back);
         root.setOnApplyWindowInsetsListener((v, i) -> {
             if (full != null) { root.setPadding(0, 0, 0, 0); return i; }
@@ -69,6 +70,10 @@ public class Main extends Activity {
         corner = new View(this);
         root.addView(corner, new FrameLayout.LayoutParams(1, dp(56), Gravity.TOP | Gravity.END));
         setContentView(root);
+        // The screen's fastest mode at this size: 90, 120 or 144 pictures a second where it can.
+        Display.Mode now = getWindowManager().getDefaultDisplay().getMode(), best = now;
+        for (Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes()) if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight() && m.getRefreshRate() > best.getRefreshRate()) best = m;
+        WindowManager.LayoutParams a = getWindow().getAttributes(); a.preferredDisplayModeId = best.getModeId(); getWindow().setAttributes(a);
         if (Build.VERSION.SDK_INT >= 30 && !dark) { int l = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS; getWindow().getInsetsController().setSystemBarsAppearance(l, l); }
         bar.loadUrl(HOME + "bar");
         IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
@@ -178,6 +183,19 @@ public class Main extends Activity {
         }
     };
 
+    final Set<Integer> shielded = Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<>());
+    void shield(int tab, String on) { if (on.isEmpty()) shielded.remove(tab); else shielded.add(tab); }
+    /** The phone's state for the start page. Android tells no program how busy the processor is. */
+    String sys() {
+        try {
+            ActivityManager.MemoryInfo m = new ActivityManager.MemoryInfo(); getSystemService(ActivityManager.class).getMemoryInfo(m);
+            StatFs d = new StatFs(getFilesDir().getPath()); BatteryManager b = getSystemService(BatteryManager.class);
+            return new org.json.JSONObject().put("os", "Android " + Build.VERSION.RELEASE).put("chip", Build.MANUFACTURER + " " + Build.MODEL).put("cores", Runtime.getRuntime().availableProcessors())
+                .put("memory", new org.json.JSONArray().put(m.totalMem - m.availMem).put(m.totalMem)).put("disk", new org.json.JSONArray().put(d.getAvailableBytes()).put(d.getTotalBytes()))
+                .put("battery", b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)).put("charging", b.isCharging()).toString();
+        } catch (Exception e) { return "{}"; }
+    }
+
     class Client extends WebViewClient {
         final int tab; final Ipc ipc; String agent, want, next; boolean dead;
         void flush(WebView v) { dead = false; String n = next; next = null; if (n != null) { want = null; v.loadUrl(n); } }
@@ -185,7 +203,7 @@ public class Main extends Activity {
         Client(int tab, Ipc ipc) { this.tab = tab; this.ipc = ipc; }
         @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
             Uri u = r.getUrl();
-            if (!"dino.localhost".equals(u.getHost())) return null;
+            if (!"dino.localhost".equals(u.getHost())) return tab != 0 && !r.isForMainFrame() && shielded.contains(tab) && blocks(u.toString(), ipc.url) ? new WebResourceResponse("text/plain", "utf-8", 403, "Blocked", null, new ByteArrayInputStream(new byte[0])) : null;
             Object[] a = asset(u.getPath());
             Map<String, String> h = new HashMap<>();
             h.put("Content-Security-Policy", (String) a[1]);
