@@ -661,6 +661,15 @@ impl<S: Shell> Browser<S> {
                 self.load(id, url);
                 self.place();
             }
+            // Reloading an error page would only show the error again, and a sleeping tab has no page.
+            Ask::Nav(id, Nav::Reload) if self.tabs.iter().any(|t| t.id == id && (t.asleep || t.playing_dead)) => {
+                let t = self.tab(id).unwrap();
+                t.agent_at = Some(Instant::now());
+                let url = t.url.clone();
+                self.navs.push((id, tx, is_site(&url)));
+                self.load(id, url);
+                self.place();
+            }
             Ask::Nav(id, n) => if have(self, id) {
                 let (b, f) = self.shell.can(id);
                 if n == Nav::Back && !b || n == Nav::Forward && !f { return no("there is no page that way".into()) }

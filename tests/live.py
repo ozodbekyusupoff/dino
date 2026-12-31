@@ -16,7 +16,7 @@ PAGES = {
 <script>class B extends HTMLElement{constructor(){super();const r=this.attachShadow({mode:'closed'});r.innerHTML='<button>Hidden deep</button><i></i>';r.querySelector('button').addEventListener('click',()=>r.querySelector('i').textContent='found it')}}customElements.define('my-box',B)
 setTimeout(()=>{late.disabled=false;late.onclick=()=>{late.textContent='Ready';fetch('/data.json').then(r=>r.json()).then(j=>console.log('got',j.n))}},300)
 try{Object.prototype.toJSON=undefined}catch(e){}</script>""",
-    "/frame": "<label>Card<input id=c oninput=\"o.textContent='card '+this.value\"></label><p id=o></p>",
+    "/frame": "<label>Card<input id=c oninput=\"o.textContent='card '+this.value\"></label><p id=o></p><button onclick=\"a.textContent=confirm('Sure?')?'agreed':'refused'\">Ask</button><p id=a></p>",
     "/form": f"<title>Form</title><form action=/thanks>{FORM}<button>Send</button></form>",
     "/big": f"<title>Big</title>{BIG}<button onclick=\"document.querySelectorAll('.price')[700].textContent='$sold'\">Buy</button>",
     "/data.json": '{"n":42}',
@@ -89,7 +89,10 @@ def test(d):
     step("waits for a disabled button, works inside shadow roots and frames")
     has(d("do", steps=[{"click": "Delete"}]), 'confirm "Delete all?" answered false', "kept")
     has(d("do", steps=[{"dialog": True}, {"click": "Delete"}]), "answered true", "deleted")
-    step("answers dialogs with No unless told otherwise")
+    has(d("do", steps=[{"click": "Ask"}, {"wait": "refused"}]), 'confirm "Sure?" answered false')
+    has(d("do", steps=[{"dialog": True}, {"click": "Ask"}, {"wait": "agreed"}, {"gone": "refused"}]), "answered true")
+    has(d("do", fail=True, steps=[{"gone": "agreed"}], timeout=300), "is still there")
+    step("answers dialogs with No unless told otherwise, in frames too")
     ref = next(l for l in d("see", find="Count").splitlines() if "Count" in l).split("]")[0].strip("[")
     has(d("do", steps=[{"click": ref}, {"click": ref}]), "second")
     step("a ref survives the page drawing the element again")

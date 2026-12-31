@@ -112,7 +112,7 @@ public class Main extends Activity {
         if (l != 0) getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : l, l);
         else getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
-    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); theme(look); }
+    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); if (full == null) theme(look); }
     final Set<Integer> secret = new HashSet<>();
     static final boolean APART = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
     /** A new name each time, so nothing left of an earlier private tab can be met again. */

@@ -236,7 +236,7 @@ fn tool(name: &str, a: &Value) -> Result<Value, String> {
 }
 
 /// What a call does, in a few words for the AI panel. Typed text stays out: it may be a password.
-const SHOWN: [&str; 10] = ["click", "dblclick", "rightclick", "hover", "focus", "drag", "scroll", "wait", "gone", "read"];
+const SHOWN: [&str; 11] = ["goto", "click", "dblclick", "rightclick", "hover", "focus", "drag", "scroll", "wait", "gone", "read"];
 fn brief(name: &str, a: &Value) -> String {
     let s = |v: &Value| v.as_str().map_or_else(|| if v.is_null() { String::new() } else { v.to_string() }, Into::into);
     match name {

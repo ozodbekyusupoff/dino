@@ -88,7 +88,7 @@
   const watch = r => {
     if (watched.has(r)) return
     watched.add(r)
-    mo.observe(r, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['role', 'aria-label', 'aria-labelledby', 'href', 'type', 'title', 'alt', 'contenteditable', 'onclick', 'class', 'style', 'hidden', 'disabled', 'open'] })
+    mo.observe(r, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['role', 'aria-label', 'aria-labelledby', 'href', 'type', 'title', 'alt', 'value', 'contenteditable', 'onclick', 'class', 'style', 'hidden', 'disabled', 'open'] })
   }
   const start = () => { if (!live) { live = true; watch(D) } }
   const idOf = el => {
@@ -237,16 +237,20 @@
   }
 
   // ---------- frames: agents talk to each other over private ports, whatever the origin ----------
+  // The page cannot listen in on these: they go through the browser's own function, not one the page may have changed.
+  const send = W.postMessage, above = W.parent
   const tell = (frame, op, ms) => new Promise((ok, no) => {
     const c = new MessageChannel(), k = later(() => no(Error('the frame did not answer')), ms || 30000)
-    c.port1.onmessage = e => { clear(k); e.data.e ? no(Error(e.data.e)) : ok(e.data.v) }
-    frame.contentWindow.postMessage({ k: FK, op }, '*', [c.port2])
+    c.port1.onmessage = e => { clear(k); if (e.data.asked) asked.push(...e.data.asked); e.data.e ? no(Error(e.data.e)) : ok(e.data.v) }
+    apply(send, frame.contentWindow, [{ k: FK, op: op.op === 'act' ? { ...op, say } : op }, '*', [c.port2]])
   })
   listen(W, 'message', e => {
-    if (!e.data || e.data.k !== FK || !e.ports[0]) return
+    if (!e.data || e.data.k !== FK) return
     e.stopImmediatePropagation()
-    const p = e.ports[0]
-    doOp(e.data.op).then(v => p.postMessage({ v }), x => p.postMessage({ e: x.message }))
+    if (e.data.typed) return note()
+    const p = e.ports[0], o = e.data.op, act = o.op === 'act'
+    if (act) { busy++; say = o.say; asked = [] } // A frame's dialogs are answered and reported like the page's own.
+    doOp(o).then(async v => { if (act) await sleep(0); p.postMessage({ v, asked: act && asked }) }, x => p.postMessage({ e: x.message, asked: act && asked })).finally(() => { if (act) busy-- })
   })
 
   // ---------- finding ----------
@@ -292,6 +296,16 @@
   const near = t => {
     const w = String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(x => x.length > 2)
     return entries().filter(e => e.role && e.role !== 'frame').map(e => [w.filter(x => nameOf(e.el).toLowerCase().includes(x.slice(0, Math.max(3, x.length - 2)))).length, e]).filter(x => x[0]).sort((a, b) => b[0] - a[0]).slice(0, 4).map(x => line(x[1], '')).join(', ')
+  }
+  // Is this element or text there (and visible), in this page or a frame of it?
+  async function shown(t, see) {
+    t = String(t)
+    const m = /^\[?f(\d+)\.(.+?)\]?$/.exec(t), f = m && els.get(+m[1])?.deref()
+    if (m) return !!f && f.isConnected && tell(f, { op: 'shown', t: m[2], see }, 2000)
+    const el = find(t)
+    if (el ? !see || visible(el) : !t.startsWith('css=') && (D.body?.innerText || '').toLowerCase().includes(t.toLowerCase())) return true
+    for (const f of deep('iframe', D, true)) if (visible(f) && await tell(f, { op: 'shown', t, see }, 500).catch(() => false)) return true
+    return false
   }
   // Runs ops[name] on the target, in whichever frame holds it, as soon as it exists and is enabled.
   // The person pressed stop: what is under way ends before its next move, in the frames too.
@@ -469,13 +483,13 @@
     }
     if ('wait' in s) {
       if (typeof s.wait === 'number') return sleep(s.wait)
-      const end = now() + ms, has = async () => find(s.wait) || (!s.wait.startsWith('css=') && (D.body?.innerText || '').toLowerCase().includes(s.wait.toLowerCase()))
-      while (!(await has())) { going(g); if (now() > end) throw Error(`${S(s.wait)} did not appear in ${ms} ms`); await change(100) }
+      const end = now() + ms
+      while (!(await shown(s.wait))) { going(g); if (now() > end) throw Error(`${S(s.wait)} did not appear in ${ms} ms`); await change(100) }
       return
     }
     if ('gone' in s) {
-      const end = now() + ms, has = () => { const e = find(s.gone); return e ? visible(e) : !s.gone.startsWith?.('css=') && (D.body?.innerText || '').includes(s.gone) }
-      while (has()) { going(g); if (now() > end) throw Error(`${S(s.gone)} is still there after ${ms} ms`); await change(100) }
+      const end = now() + ms
+      while (await shown(s.gone, true)) { going(g); if (now() > end) throw Error(`${S(s.gone)} is still there after ${ms} ms`); await change(100) }
       return
     }
     if ('read' in s) {
@@ -499,7 +513,10 @@
   }
   const ready = () => D.readyState !== 'loading' ? null : new Promise(r => apply(add, D, ['DOMContentLoaded', r, { once: true }]))
   async function look(o) {
-    if (o.text) return { text: clip2((D.querySelector('article,main,[role=main]') || D.body).innerText, o.max || 20000) }
+    if (o.text) { // The largest part, unless it is only a teaser next to the real text.
+      const size = e => e.textContent.length, big = [...D.querySelectorAll('article,main,[role=main]')].sort((a, b) => size(b) - size(a))[0], all = D.body.innerText, part = big ? big.innerText : ''
+      return { text: clip2(part.length > all.length * .3 ? part : all, o.max || 20000) }
+    }
     const cur = await all('')
     const map = new Map(cur), old = last
     last = map
@@ -525,6 +542,7 @@
     switch (o.op) {
       case 'lines': return all(o.pre)
       case 'has': return !!find(o.t)
+      case 'shown': return shown(o.t, o.see)
       case 'act': return act(o.t, o.name, o.arg, o.ms)
       case 'see': if (!o.now) await settle(); return look(o)
       case 'inspect': return act(o.target, 'inspect', o, o.ms || 3000)
@@ -569,9 +587,12 @@
   let rec = false, typed = false
   const tag = el => { const e = el.closest('a[href],button,input,select,textarea,summary,[role],[contenteditable]') || el, r = roleOf(e) || 'click'; return `${r} "${nameOf(e)}"` }
   listen(W, 'click', e => { if (rec && e.isTrusted && !e.target.closest('input:not([type=submit]):not([type=button]),select,textarea,label')) post({ t: 'rec', s: { click: tag(e.composedPath()[0]) } }) })
+  // Typing in a frame counts for the whole page.
+  const note = () => { if (typed) return; typed = true; if (!top) apply(send, above, [{ k: FK, typed: true }, '*']) }
+  listen(W, 'input', e => { if (e.isTrusted) note() })
   listen(W, 'change', e => {
     if (!e.isTrusted) return
-    typed = true
+    note()
     const el = e.target
     if (rec) post({ t: 'rec', s: { fill: { [tag(el)]: el.type === 'password' ? '{{password}}' : el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.tagName === 'SELECT' ? el.selectedOptions[0]?.label : el.value } } })
   })
