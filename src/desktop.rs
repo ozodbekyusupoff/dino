@@ -82,7 +82,7 @@ impl Desk {
     fn layout(&self) {
         let (w, h) = self.size();
         // A page an AI works in lies under the one in front, not in the gap between two.
-        self.stage.layout(&self.tabs, &|id| { let (x, y, pw, ph) = self.place(if self.seen(id) { id } else { self.front }); (x as i32, y as i32, (w - x - pw) as i32, (h - y - ph) as i32) }, &|id| self.seen(id), &self.awake, self.height.min(h as u32), self.top, self.left, self.right)
+        self.stage.layout(&self.tabs, &|id| { let (x, y, pw, ph) = self.place(if self.seen(id) { id } else { self.shown }); (x as i32, y as i32, (w - x - pw) as i32, (h - y - ph) as i32) }, &|id| self.seen(id), &self.awake, self.height.min(h as u32), self.top, self.left, self.right)
     }
     fn post(&self) -> impl Fn(Msg) + Clone + 'static { let p = self.proxy.clone(); move |m| { let _ = p.send_event(m); } }
 
