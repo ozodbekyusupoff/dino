@@ -151,7 +151,8 @@ function computer(box, tick) {
     if (s.battery != null) put('battery', `${s.battery}%`, s.charging ? T.pc_power : '', s.battery / 100, s.battery < 15 && !s.charging)
     put('tabs', s.tabs[0], s.tabs[1] ? `${s.tabs[1]} ${T.pc_asleep}` : '', null)
   }
-  const ask = () => { if (!document.hidden) { tick(); tell('sys') } }
+  let first = true // Filled once even when another window covers this one.
+  const ask = () => { if (first || !document.hidden) { first = false; tick(); tell('sys') } }
   clearInterval(poll); poll = setInterval(ask, 3000); ask(); setTimeout(ask, 700)
 }
 // Chromium has no Uzbek day and month names.

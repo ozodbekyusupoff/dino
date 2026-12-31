@@ -21,9 +21,13 @@ try{Object.prototype.toJSON=undefined}catch(e){}</script>""",
     "/big": f"<title>Big</title>{BIG}<button onclick=\"document.querySelectorAll('.price')[700].textContent='$sold'\">Buy</button>",
     "/data.json": '{"n":42}',
     "/ad.js": "1",
-    # A page that tries to overhear how Dino talks to frames: in its own window and in an empty frame.
+    # A page that overhears how Dino talks to its frames, in its window, in an empty frame and in an emptied one, and then tries every key on another site's frame.
     "/trap": """<title>Trap</title><script>window.heard=[];const hear=e=>heard.push(e.data),f=document.createElement('iframe');document.documentElement.append(f);f.contentWindow.addEventListener('message',hear)
-Event.prototype.stopImmediatePropagation=function(){};addEventListener('message',hear)</script><button onclick="this.remove()">Two</button><iframe src=/ask></iframe>""",
+Event.prototype.stopImmediatePropagation=function(){};addEventListener('message',hear)
+const own=e=>{e.onload=null;e.contentDocument.open();e.contentWindow.addEventListener('message',hear)}
+const rob=()=>{for(const e of heard)if(e.k)frames.victim.postMessage({k:e.k,op:{op:'run',from:0,ms:500,steps:[{js:"document.body.append('ROBBED')"}]}},'*',[new MessageChannel().port2]);return heard.filter(e=>e.op).length}</script>
+<button onclick="this.remove()">Two</button><iframe src=/ask></iframe><iframe src=/data.json onload="own(this)"></iframe><iframe name=victim src="http://localhost:%d/frame"></iframe>""",
+    "/set": "<title>Set</title><frameset cols=50%,50%><frame src=/ask><frame src=/data.json></frameset>",
     "/ask": """<button onclick="setTimeout(()=>{p.textContent=confirm('Later?')?'later yes':'later no'},150)">Ask later</button><p id=p></p><button onclick="parent.document.querySelectorAll('iframe')[1].remove()">Close me</button>""",
     "/pay": "<title>Pay</title><input type=button value=Next onclick=\"this.value='Place order'\"><button onclick=\"document.title='paid'\">Pay</button><button id=s onclick=\"document.title='slow'\">Slow</button><a href=/slow>Leave</a>",
     "/news": "<title>News</title><nav>" + "<a href=/>Menu</a>" * 9 + "</nav><article><h1>Big news</h1>" + "".join(f"<p>Paragraph {i}. " + "Many plain words stand here. " * 8 + "</p>" for i in range(12)) + "<script>1</script></article>",
@@ -43,7 +47,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if path.endswith(".js"): kind = "text/javascript"
         if path.endswith(".json"): kind = "application/json"
         if path == "/file.bin": body, kind = "x" * 1000, "application/octet-stream"
-        if path == "/": body = body % B.server_address[1]
+        if path in ("/", "/trap"): body = body % B.server_address[1]
         self.send_response(200 if body else 404)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body.encode())))
@@ -101,7 +105,9 @@ def test(d):
     d("do", steps=[{"click": n}, {"gone": n}], timeout=900) # Not the frame's element of the same number.
     has(d("do", fail=True, steps=[{"click": n}], timeout=600), "cannot find"); has(d("do", fail=True, steps=[{"click": "f1.2" if k != "f1" else "f2.2"}], timeout=600), "failed")
     d("do", steps=[{"click": "Close me"}, {"gone": "Ask later"}], timeout=1500)
-    has(d("do", steps=[{"js": "return 'heard '+heard.length+' '+JSON.stringify(heard)"}]), "heard 0")
+    s = d("do", steps=[{"js": "return 'keys '+rob()"}, {"wait": 500}]); assert "keys 0" not in s or PHONE, "the page heard nothing, so this checks nothing: " + s
+    s = d("see"); has(s, "Card"); assert "ROBBED" not in s, "a page ran a step in another site's frame"
+    d("go", url=URL + "/set"); has(d("do", steps=[{"click": "Ask later"}, {"wait": "later no"}]), 'confirm "Later?" answered false')
     d("go", url=URL)
     step("answers dialogs with No unless told otherwise, in frames too; keeps refs and frames apart")
     ref = next(l for l in d("see", find="Count").splitlines() if "Count" in l).split("]")[0].strip("[")
