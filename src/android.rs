@@ -57,6 +57,7 @@ impl Shell for Phone {
     fn devtools(&self, _: u32) {}
     fn shot(&self, tab: u32, id: u64) { say("shot", Some(tab as i32), &[&id.to_string()]) }
     fn title(&self, _: &str) {}
+    fn theme(&self, name: &str) { say("theme", None, &[name]) }
     fn menu(&self, label: &dyn Fn(&str) -> String, popup: bool) {
         if !popup { return }
         let l: Vec<String> = ["forward", "reload", "bookmark", "new", "private", "find", "history", "bookmarks", "downloads", "flows", "record", "panel", "reader", "shield", "print", "others", "settings"].iter().map(|k| format!("{k}\t{}", label(k))).collect();

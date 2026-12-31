@@ -81,7 +81,8 @@ impl Desk {
     #[cfg(target_os = "linux")]
     fn layout(&self) {
         let (w, h) = self.size();
-        self.stage.layout(&self.tabs, &|id| { let (x, y, pw, ph) = self.place(id); (x as i32, y as i32, (w - x - pw) as i32, (h - y - ph) as i32) }, &|id| self.seen(id), &self.awake, self.height.min(h as u32), self.top, self.left, self.right)
+        // A page an AI works in lies under the one in front, not in the gap between two.
+        self.stage.layout(&self.tabs, &|id| { let (x, y, pw, ph) = self.place(if self.seen(id) { id } else { self.front }); (x as i32, y as i32, (w - x - pw) as i32, (h - y - ph) as i32) }, &|id| self.seen(id), &self.awake, self.height.min(h as u32), self.top, self.left, self.right)
     }
     fn post(&self) -> impl Fn(Msg) + Clone + 'static { let p = self.proxy.clone(); move |m| { let _ = p.send_event(m); } }
 
@@ -248,7 +249,7 @@ fn menu(label: &dyn Fn(&str) -> String, popup: bool) -> muda::Menu {
     let m = Menu::new();
     let line = P::separator;
     if popup {
-        for g in [&[("new", "Cmd+T"), ("private", "Cmd+Shift+N"), ("reopen", "Cmd+Shift+T")][..], &[("history", ""), ("bookmarks", ""), ("downloads", ""), ("flows", "")], &[("record", ""), ("find", "Cmd+F"), ("print", "Cmd+P"), ("zoomin", ""), ("zoomout", ""), ("devtools", "")], &[("palette", "Cmd+K"), ("panel", ""), ("vertical", ""), ("split", ""), ("reader", "F9")], &[("others", ""), ("settings", "")]] {
+        for g in [&[("new", "Cmd+T"), ("private", "Cmd+Shift+N"), ("reopen", "Cmd+Shift+T")][..], &[("history", ""), ("bookmarks", ""), ("downloads", ""), ("flows", "")], &[("record", ""), ("find", "Cmd+F"), ("print", "Cmd+P"), ("zoomin", ""), ("zoomout", ""), ("devtools", "")], &[("palette", "Cmd+K"), ("panel", ""), ("vertical", ""), ("split", ""), ("reader", if cfg!(target_os = "macos") { "Cmd+Shift+R" } else { "F9" })], &[("others", ""), ("settings", "")]] {
             for (id, k) in g { let _ = m.append(&item(id, k)); }
             if g[0].0 != "others" { let _ = m.append(&line()); }
         }

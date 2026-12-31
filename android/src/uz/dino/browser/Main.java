@@ -52,9 +52,6 @@ public class Main extends Activity {
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         root = new FrameLayout(this);
         stage = new FrameLayout(this);
-        boolean dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        int back = dark ? 0xff18221c : 0xfffbfdfb;
-        root.setBackgroundColor(back); getWindow().setStatusBarColor(back); getWindow().setNavigationBarColor(back);
         root.setOnApplyWindowInsetsListener((v, i) -> {
             if (full != null) { root.setPadding(0, 0, 0, 0); return i; }
             if (Build.VERSION.SDK_INT >= 30) { Insets s = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime()); root.setPadding(s.left, s.top, s.right, s.bottom); return WindowInsets.CONSUMED; }
@@ -74,7 +71,7 @@ public class Main extends Activity {
         Display.Mode now = getWindowManager().getDefaultDisplay().getMode(), best = now;
         for (Display.Mode m : getWindowManager().getDefaultDisplay().getSupportedModes()) if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight() && m.getRefreshRate() > best.getRefreshRate()) best = m;
         WindowManager.LayoutParams a = getWindow().getAttributes(); a.preferredDisplayModeId = best.getModeId(); getWindow().setAttributes(a);
-        if (Build.VERSION.SDK_INT >= 30 && !dark) { int l = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS; getWindow().getInsetsController().setSystemBarsAppearance(l, l); }
+        theme("");
         bar.loadUrl(HOME + "bar");
         IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(downloaded, f, RECEIVER_EXPORTED); else registerReceiver(downloaded, f);
@@ -102,6 +99,16 @@ public class Main extends Activity {
         // Every frame can reach this, so the address is the page's own, never a frame's word.
         @JavascriptInterface public void postMessage(String s) { if (tab == 0) post("bar", 0, s, ""); else if (!made(tab, url, s)) post("page", tab, s, url); }
     }
+    /** "light", "dark" or "" for the phone's own. */
+    void theme(String name) {
+        boolean dark = name.isEmpty() ? (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES : name.equals("dark");
+        int back = dark ? 0xff18221c : 0xfffbfdfb, l = Build.VERSION.SDK_INT < 30 ? 0 : WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+        root.setBackgroundColor(back); getWindow().setStatusBarColor(back); getWindow().setNavigationBarColor(back);
+        if (l != 0) getWindow().getInsetsController().setSystemBarsAppearance(dark ? 0 : l, l);
+    }
+    final Set<Integer> secret = new HashSet<>();
+    /** A private tab keeps its cookies apart, also after its page process was lost. */
+    void own(WebView v, int tab) { if (secret.contains(tab) && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(v, "private-" + tab); }
     WebView make(int tab) {
         WebView v = new WebView(this);
         WebSettings s = v.getSettings();
@@ -125,10 +132,10 @@ public class Main extends Activity {
             }
             File to = free(URLUtil.guessFileName(url, disposition, mime));
             post("download", tab, url, to.getPath());
+            String c = (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ? WebViewCompat.getProfile(v).getCookieManager() : CookieManager.getInstance()).getCookie(url);
             storage(() -> { try {
                 DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url)).setMimeType(mime).addRequestHeader("User-Agent", ua)
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED).setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, to.getName());
-                String c = CookieManager.getInstance().getCookie(url);
                 if (c != null) r.addRequestHeader("Cookie", c);
                 files.put(to.getPath(), getSystemService(DownloadManager.class).enqueue(r));
             } catch (Exception e) { post("downloaded", 0, url, to.getPath()); } }, () -> post("downloaded", 0, url, to.getPath()));
@@ -225,7 +232,7 @@ public class Main extends Activity {
             if (tab == 0) { recreate(); return true; }
             String u = v.getUrl(); // The page used too much memory; the rest of Dino goes on.
             ((ViewGroup) v.getParent()).removeView(v); v.destroy(); tabs.remove(tab);
-            WebView n = make(tab); if (agent != null) ((Client) n.getWebViewClient()).agent = agent; else if (scripts.get(tab) != null) script(n, scripts.get(tab));
+            WebView n = make(tab); own(n, tab); if (agent != null) ((Client) n.getWebViewClient()).agent = agent; else if (scripts.get(tab) != null) script(n, scripts.get(tab));
             tabs.put(tab, n); stage.addView(n, new FrameLayout.LayoutParams(-1, -1)); front(shown, ",");
             post("failed", tab, u == null ? "about:blank" : u, "The page stopped working");
             return true;
@@ -288,10 +295,10 @@ public class Main extends Activity {
     }
     void wake() { ui.post(Main::run); }
     void open(int tab, String url, String agent) {
-        boolean secret = tab < 0;
         int id = Math.abs(tab);
+        if (tab < 0) secret.add(id);
         WebView v = make(id);
-        if (secret && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) WebViewCompat.setProfile(v, "private-" + id);
+        own(v, id);
         scripts.put(id, agent); script(v, agent);
         tabs.put(id, v); v.setVisibility(View.GONE);
         stage.addView(v, new FrameLayout.LayoutParams(-1, -1));

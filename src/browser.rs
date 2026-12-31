@@ -364,9 +364,10 @@ impl<S: Shell> Browser<S> {
     }
 
     /// The AI panel is a panel on a computer and a page on a phone.
-    fn ai(&self, list: &Value) {
-        let code = format!("window.ai&&ai({list})");
-        if self.panel { self.shell.all(&code) }
+    fn ai(&self, list: &Value) { self.panels(&format!("window.ai&&ai({list})")) }
+    /// Runs code wherever the AI list is shown: in the panel, and in the page phones use for it.
+    fn panels(&self, code: &str) {
+        if self.panel { self.shell.all(code) }
         for t in self.tabs.iter().filter(|t| t.url == internal("ai") && !t.asleep) { self.shell.js(t.id, &format!("if(location.href.startsWith({HOME:?})){{{code}}}")) }
     }
 
@@ -590,7 +591,7 @@ impl<S: Shell> Browser<S> {
             }
             "open" => { let u = s("url"); if let Some(u) = store::resolve(&u, &self.data.settings.search) { if v["new"] == true { let i = self.add(u, false, false); self.show(i) } else { self.load(id, u) } } return }
             "forget" => { let u = s("url"); match s("what").as_str() { "history" => self.data.history.retain(|p| p.url != u), "bookmarks" => self.data.bookmarks.retain(|p| p.url != u), "downloads" => self.data.downloads.retain(|d| d.path != u), "flows" => { self.data.flows.remove(&u); } _ => {} } self.data.dirty = true }
-            "clear" => { self.data.history.clear(); self.data.downloads.clear(); self.closed.clear(); self.data.icons.clear(); self.log.clear(); self.shell.all("typeof aiWipe==='function'&&aiWipe()"); self.shell.clear(); self.data.dirty = true; self.save() }
+            "clear" => { self.data.history.clear(); self.data.downloads.clear(); self.closed.clear(); self.data.icons.clear(); self.log.clear(); self.panels("typeof aiWipe==='function'&&aiWipe()"); self.shell.clear(); self.data.dirty = true; self.save() }
             "set" => {
                 let x = &mut self.data.settings;
                 match s("key").as_str() { "search" => x.search = s("value"), "lang" => x.lang = s("value"), "home" => x.home = s("value"), "restore" => x.restore = v["value"] == true, "sleep" => x.sleep = v["value"] == true, "updates" => x.updates = v["value"] == true, "shield" => x.shield = v["value"] == true, "vertical" => x.vertical = v["value"] == true, "theme" => x.theme = s("value"), "color" => x.color = s("value"), "ai" => x.ai = v["value"] == true, _ => {} }
@@ -610,7 +611,6 @@ impl<S: Shell> Browser<S> {
                 crate::mcp::run_flow(i, name, args);
                 return;
             }
-            "command" => return self.command(&s("name"), &Value::Null),
             _ => return,
         }
         let Some(t) = self.tabs.iter().find(|t| t.id == id) else { return };
