@@ -44,6 +44,8 @@ pub enum Msg {
     Finished(u32),
     Title(u32, String),
     Failed(u32, String, String),
+    /// The web view itself did not start.
+    Broken(u32, String),
     NewTab(u32, String),
     /// The page wants another app: tab, address.
     Outside(u32, String),
@@ -232,16 +234,20 @@ impl<S: Shell> Browser<S> {
             }
             Msg::Failed(id, url, why) => {
                 let Some(t) = self.tab(id) else { return };
-                if t.loading && url == t.left && url != t.url { return } // News of the page before, after another was asked for.
+                if t.loading && url == t.left && url != t.url {
+                    // News of the page before, after another was asked for. Its failure may have swallowed that load, so it is sent again.
+                    let u = t.url.clone();
+                    return self.shell.load(id, &u);
+                }
                 if !url.is_empty() { t.url = url }
                 t.why = format!("cannot open {}: {why}", t.url);
                 t.playing_dead = true;
                 t.title = shown(&t.url);
                 let page = internal(&format!("error?u={}&why={}", encode(&t.url), encode(&why)));
-                if self.shell.url(id).is_none() { let why = self.tab(id).unwrap().why.clone(); return self.gone(id, &why) } // The web view itself did not start.
                 self.shell.load(id, &page);
                 self.changed = true;
             }
+            Msg::Broken(id, why) => self.gone(id, &why),
             Msg::NewTab(from, url) => {
                 let private = self.tab(from).is_some_and(|t| t.private);
                 // A page must not reach Dino's own pages or local files through a link.

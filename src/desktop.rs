@@ -120,7 +120,7 @@ impl Shell for Desk {
         let v = self.stage.build_tab(b);
         match v {
             Ok(v) => { native::tab(&v, tab, self.proxy.clone(), self.bar.as_ref()); self.tabs.insert(tab, v); self.layout() }
-            Err(e) => p8(Msg::Failed(tab, url.into(), e.to_string())),
+            Err(e) => p8(Msg::Broken(tab, format!("the web view did not start: {e}"))),
         }
     }
     fn close(&mut self, tab: u32) { if let Some(v) = self.tabs.remove(&tab) { native::forget(&v); #[cfg(target_os = "linux")] self.stage.drop_tab(&v); } }

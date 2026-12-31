@@ -179,7 +179,8 @@ public class Main extends Activity {
     };
 
     class Client extends WebViewClient {
-        final int tab; final Ipc ipc; String agent, want;
+        final int tab; final Ipc ipc; String agent, want, next; boolean dead;
+        void flush(WebView v) { dead = false; String n = next; next = null; if (n != null) { want = null; v.loadUrl(n); } }
         String[] bad; // Told only after the web view has drawn its own error page, or that one would cover ours.
         Client(int tab, Ipc ipc) { this.tab = tab; this.ipc = ipc; }
         @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
@@ -197,11 +198,10 @@ public class Main extends Activity {
             if (r.isForMainFrame()) post("outside", tab, r.getUrl().toString(), "");
             return true;
         }
-        // The error page of the load before is not the start of the one now wanted.
-        @Override public void onPageStarted(WebView v, String url, Bitmap i) { ipc.url = url; if (url.equals(want) || !url.startsWith("http://dino.localhost/")) want = null; if (tab == 0) return; if (agent != null) v.evaluateJavascript(agent, null); post("started", tab, url, ""); }
-        @Override public void onPageFinished(WebView v, String url) { if (tab == 0) return; if (bad != null) { post("failed", tab, bad[0], bad[1]); bad = null; } else post("finished", tab, "", ""); }
+        @Override public void onPageStarted(WebView v, String url, Bitmap i) { ipc.url = url; if (url.equals(want)) want = null; if (tab == 0) return; if (agent != null) v.evaluateJavascript(agent, null); post("started", tab, url, ""); }
+        @Override public void onPageFinished(WebView v, String url) { if (tab == 0) return; if (bad != null) { post("failed", tab, bad[0], bad[1]); bad = null; } else { post("finished", tab, "", ""); if (url.startsWith(DEAD)) flush(v); } }
         @Override public void doUpdateVisitedHistory(WebView v, String url, boolean again) { ipc.url = url; }
-        @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (tab != 0 && r.isForMainFrame()) bad = new String[]{r.getUrl().toString(), e.getDescription().toString()}; }
+        @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (tab != 0 && r.isForMainFrame()) { dead = true; bad = new String[]{r.getUrl().toString(), e.getDescription().toString()}; } }
         @Override public void onReceivedSslError(WebView v, SslErrorHandler h, SslError e) { h.cancel(); if (tab != 0 && e.getUrl().equals(v.getUrl())) post("failed", tab, e.getUrl(), "The site's certificate is not valid, so the connection is not safe"); }
         @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
             if (tab == 0) { recreate(); return true; }
@@ -296,12 +296,14 @@ public class Main extends Activity {
             if (f || a) e.getValue().onResume(); else e.getValue().onPause();
         }
     }
+    static final String DEAD = "http://dino.localhost/error?";
+    /** From a failed page until our error page stands, the web view drops new loads without a word: a site waits, the local error page is asked for again. */
     void load(int tab, String url) {
         WebView v = tabs.get(tab); if (v == null) return;
-        v.loadUrl(url);
-        // While a failed page is still settling, the web view can drop the next load without a word: ask again until it starts.
-        Client c = (Client) v.getWebViewClient(); c.want = url;
-        for (int ms : new int[]{60, 250, 1000}) v.postDelayed(() -> { if (url.equals(c.want) && tabs.get(tab) == v) v.loadUrl(url); }, ms);
+        Client c = (Client) v.getWebViewClient(); boolean ours = url.startsWith(DEAD);
+        if (c.dead && !ours) { c.next = url; v.postDelayed(() -> { if (tabs.get(tab) == v) c.flush(v); }, 1000); return; }
+        c.want = ours ? url : null; v.loadUrl(url);
+        if (ours) for (int ms : new int[]{60, 250}) v.postDelayed(() -> { if (url.equals(c.want) && tabs.get(tab) == v) v.loadUrl(url); }, ms);
     }
     void nav(int tab, String n) { WebView v = tabs.get(tab); if (v == null) return; switch (n) { case "back": v.goBack(); break; case "forward": v.goForward(); break; case "reload": v.reload(); break; default: v.stopLoading(); } }
     int can(int tab) { WebView v = tabs.get(tab); return v == null ? 0 : (v.canGoBack() ? 1 : 0) | (v.canGoForward() ? 2 : 0); }

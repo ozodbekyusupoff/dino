@@ -1,6 +1,6 @@
 """Drives a real Dino over its MCP stdio server: python3 tests/live.py path/to/dino [bench|phone]
 phone: DINO_ADDR and DINO_TOKEN point at a phone whose ports adb forwards."""
-import base64, glob, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.parse
+import base64, glob, http.server, json, os, shutil, subprocess, sys, tempfile, threading, time, urllib.parse, socket
 
 BIG = "".join(f'<div class=card><h3>Item {i}</h3><span class=price>${i}</span><a href="/item?{i}">More {i}</a></div>' for i in range(1500))
 FORM = "".join(f'<label>Field {i}<input name=f{i}></label>' for i in range(20))
@@ -104,7 +104,8 @@ def test(d):
     s = d("do", steps=[{"click": "Open inner"}]); time.sleep(.3); has(d("tabs"), "/spa", "Spa")
     t = d("go", url=URL + "/form", new=True).split()[1]
     has(d("do", tab=int(t), steps=[{"fill": {"Field 0": "bg"}}, {"click": "Send"}]), "f0=bg"); d("tabs", close=int(t))
-    has(d("go", fail=True, url="http://127.0.0.1:1/"), "cannot open")
+    with socket.socket() as x: x.bind(("127.0.0.1", 0)); empty = x.getsockname()[1] # Port 1 would not do: web engines refuse it themselves.
+    has(d("go", fail=True, url=f"http://127.0.0.1:{empty}/"), "cannot open")
     step("background tabs, single-page addresses, dead addresses")
     d("go", url=URL); d("do", steps=[{"click": "Get file"}]); time.sleep(1); d("do", steps=[{"click": "Make file"}])
     # The end of a download is told by the system, so look for the files themselves.

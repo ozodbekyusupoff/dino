@@ -2,7 +2,7 @@ use dino::Msg;
 use muda::ContextMenu;
 use std::path::Path;
 use tao::{event_loop::EventLoopProxy, platform::windows::{IconExtWindows, WindowExtWindows}, window::{Icon, Window}};
-use webview2_com::{CapturePreviewCompletedHandler, NavigationCompletedEventHandler, Microsoft::Web::WebView2::Win32::*};
+use webview2_com::{CapturePreviewCompletedHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler, take_pwstr, Microsoft::Web::WebView2::Win32::*};
 use windows::{Win32::{System::Com::{IStream, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET}, UI::{Shell::{SHCreateMemStream, ShellExecuteW}, WindowsAndMessaging::{HWND_TOP, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos}}}, core::{HSTRING, PWSTR, w}};
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows};
 
@@ -19,16 +19,29 @@ pub fn tab(v: &WebView, id: u32, proxy: Proxy, bar: Option<&WebView>) {
         let w = v.webview();
         if let Ok(s) = w.Settings() { let _ = s.SetIsBuiltInErrorPageEnabled(false); }
         let mut token = Default::default();
-        let _ = w.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |view, args| {
-            let (Some(view), Some(args)) = (view, args) else { return Ok(()) };
+        // Which load an ending belongs to: a new view first opens about:blank, and our own load cuts that one off.
+        let last = std::rc::Rc::new(std::cell::RefCell::new((0u64, String::new())));
+        let l = last.clone();
+        let _ = w.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let (mut n, mut url) = (0, PWSTR::null());
+            args.NavigationId(&mut n)?;
+            args.Uri(&mut url)?;
+            *l.borrow_mut() = (n, take_pwstr(url));
+            Ok(())
+        })), &mut token);
+        let _ = w.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut n = 0;
+            args.NavigationId(&mut n)?;
+            let (id_now, url) = last.borrow().clone();
+            if n != id_now || url == "about:blank" { return Ok(()) }
             let mut ok = Default::default();
             args.IsSuccess(&mut ok)?;
             let mut why = COREWEBVIEW2_WEB_ERROR_STATUS::default();
             args.WebErrorStatus(&mut why)?;
             // An error page the site itself sent has status "unknown" and is shown as it is.
             if ok.as_bool() || why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED || why == COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN { return Ok(()) }
-            let mut url = PWSTR::null();
-            view.Source(&mut url)?;
             let text = match why {
                 COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => "The address was not found",
                 COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => "The server does not answer",
@@ -37,7 +50,7 @@ pub fn tab(v: &WebView, id: u32, proxy: Proxy, bar: Option<&WebView>) {
                 COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED => "The site's certificate is not valid, so the connection is not safe",
                 _ => "The connection was broken",
             };
-            let _ = proxy.send_event(Msg::Failed(id, url.to_string().unwrap_or_default(), text.into()));
+            let _ = proxy.send_event(Msg::Failed(id, url, text.into()));
             Ok(())
         })), &mut token);
     }
